@@ -142,3 +142,36 @@ class HayaaPuller:
         await db.set_setting("hayaa_feed_cursor", next_cursor)
         result.changed = len(changed)
         return changed
+
+    async def pull_public(
+        self,
+        by_key: dict[str, SyncTitle],
+        known: dict[str, HayaaTitleRecord],
+        result: SyncResult,
+    ) -> list[str]:
+        """Pull consensus claims anonymously, without quota or signed challenges."""
+        order = list(by_key)
+        changed: list[str] = []
+        versions: dict[str, str] = {}
+        for i in range(0, len(order), PULL_BATCH):
+            chunk = order[i:i + PULL_BATCH]
+            have = {k: (known[k].version if k in known else "")[:16] for k in chunk}
+            reply = await hayaa.public_pull(have)
+            result.pulled += len(chunk)
+            for key, view in (reply.get("views") or {}).items():
+                if key not in by_key:
+                    continue
+                t = by_key[key]
+                claims = parse_view(view, t.duration_ms or None)
+                if claims is None:
+                    logger.warning("Dropped an invalid public Hayaa view for %s", t.title)
+                    continue
+                await db.replace_hayaa_claims(
+                    key, t.plex_guid, [c.to_db_dict() for c in claims],
+                    version_id=t.version_id,
+                )
+                versions[key] = str(view.get("version") or "")
+                changed.append(t.plex_guid)
+            await db.set_hayaa_title_versions({k: versions.get(k, have[k]) for k in chunk})
+        result.changed = len(changed)
+        return changed

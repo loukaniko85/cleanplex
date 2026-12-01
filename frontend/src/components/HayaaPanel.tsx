@@ -18,6 +18,7 @@ interface HayaaStatus {
   auth_url: string
   configured: boolean
   linked: boolean
+  public_read: boolean
   device_label: string
   key_id: string
   link: LinkState | null
@@ -85,7 +86,13 @@ export default function HayaaPanel() {
       </p>
 
       <div className="border-t border-hayaa-border pt-4 space-y-3">
-        {st.linked && !pending ? (
+        {!st.linked && st.public_read && !pending ? (
+          <>
+            <p className="text-sm text-gray-100">{t('hayaa_public_read_title')}</p>
+            <p className="text-xs text-muted">{t('hayaa_public_read_desc')}</p>
+            <HayaaSync />
+          </>
+        ) : st.linked && !pending ? (
           <>
             <p className="text-sm text-gray-100">{t('hayaa_signed_in_as')} <span className="font-medium">{st.device_label}</span>.</p>
             <p className="text-xs text-muted break-all">{t('hayaa_instance_key', { keyId: st.key_id })}</p>

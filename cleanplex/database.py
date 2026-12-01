@@ -572,6 +572,8 @@ DEFAULT_SETTINGS = {
     "sync_conflict_resolution": "consensus",
     "sync_verified_threshold": "2",
     "sync_timing_tolerance_ms": "2000",
+    # Pull consensus claims without linking an account; writes still need a link.
+    "hayaa_public_read": "1",
     # Days of skip history to keep; pruned at startup. 0 disables pruning.
     "skip_event_retention_days": "90",
 }

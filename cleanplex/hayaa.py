@@ -30,7 +30,7 @@ import httpx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from . import database as db
+from . import __version__, database as db
 from .logger import get_logger
 
 logger = get_logger(__name__)
@@ -56,6 +56,10 @@ class HayaaError(RuntimeError):
 
 class NotLinked(HayaaError):
     """This instance is not (or no longer) linked to a Hayaa account."""
+
+
+class PublicReadUnavailable(HayaaError):
+    """The service has no anonymous community-read endpoint yet."""
 
 
 class HayaaBusy(HayaaError):
@@ -534,7 +538,49 @@ async def status() -> dict[str, Any]:
         "auth_url": urls_from(settings)[1],
         "configured": True,
         "linked": linked,
+        "public_read": (settings.get("hayaa_public_read", "1") == "1"),
         "device_label": device_label(),
         "key_id": key_id(key) if key else "",
         "link": link,
     }
+
+async def public_pull(
+    have: dict[str, str],
+    *,
+    http: httpx.AsyncClient | None = None,
+    base_url: str | None = None,
+) -> dict[str, Any]:
+    """Read consensus claims without signing in, if the service exposes it.
+
+    Same request shape as the signed pull: a map of content key to the version
+    held locally. The endpoint is additive and anonymous; write operations still
+    require the linked instance key.
+    """
+    owns = http is None
+    if base_url is None:
+        base_url = (await get_urls())[0]
+    base_url = base_url.rstrip("/")
+    http = http or httpx.AsyncClient(
+        timeout=HTTP_TIMEOUT_S,
+        follow_redirects=True,
+        headers={"User-Agent": f"Cleanplex/{__version__}", "Accept": "application/json"},
+    )
+    try:
+        response = await http.post(f"{base_url}/api/v1/public/pull", json={"have": have})
+        if response.status_code == 404:
+            raise PublicReadUnavailable("Hayaa has no anonymous community-read endpoint")
+        if response.status_code in (429, 503):
+            raw = response.headers.get("Retry-After", "")
+            raise HayaaBusy(int(raw) if raw.isdigit() else None)
+        if response.status_code != 200:
+            raise HayaaError(f"Hayaa public pull failed (HTTP {response.status_code})")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise HayaaError("Hayaa returned an unreadable public pull response") from exc
+        if not isinstance(payload, dict):
+            raise HayaaError("Hayaa returned an unexpected public pull response")
+        return payload
+    finally:
+        if owns:
+            await http.aclose()

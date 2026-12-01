@@ -447,6 +447,8 @@ export const en = {
   hayaa_signin_error: 'Could not start signing in',
   hayaa_unlink_error: 'Could not unlink',
   hayaa_desc: 'Community sync shares segments between servers: only time ranges, labels and votes, keyed by file fingerprints. Titles, file names, frames and your preferences never leave this server.',
+  hayaa_public_read_title: 'Community read-only',
+  hayaa_public_read_desc: 'Consensus claims are pulled anonymously. Sign in only if you want to contribute your own scans.',
   hayaa_signed_in_as: 'Signed in as',
   hayaa_instance_key: 'Instance key {keyId}',
   hayaa_unlink: 'Unlink from Cleanplex',

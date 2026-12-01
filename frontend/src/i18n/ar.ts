@@ -441,6 +441,8 @@ export const ar: DictionarySchema<typeof en> = {
   hayaa_signin_error: 'تعذّر بدء تسجيل الدخول',
   hayaa_unlink_error: 'تعذّر فك الربط',
   hayaa_desc: 'تشارك المزامنة المجتمعية المقاطع بين الخوادم: فقط النطاقات الزمنية والتصنيفات والتصويتات، مرتبطةً ببصمات الملفات. أما العناوين وأسماء الملفات والإطارات وتفضيلاتك فلا تغادر هذا الخادم أبدًا.',
+  hayaa_public_read_title: 'المجتمع للقراءة فقط',
+  hayaa_public_read_desc: 'تُسحب المقاطع المتفق عليها دون تسجيل. سجّل الدخول فقط إذا أردت مشاركة فحوصاتك.',
   hayaa_signed_in_as: 'مسجّل الدخول باسم',
   hayaa_instance_key: 'مفتاح النسخة {keyId}',
   hayaa_unlink: 'فك الربط بCleanplex',

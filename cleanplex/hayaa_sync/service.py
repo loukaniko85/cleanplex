@@ -98,6 +98,43 @@ class HayaaSyncService:
         await asyncio.sleep(0)  # let it take the lock, so the status below says running
         return await self.sync_status()
 
+
+    async def _run_public_sync(self, manual: bool) -> dict[str, Any]:
+        """One read-only sync: pull anonymous consensus claims and apply them."""
+        result = SyncResult(manual=manual)
+        try:
+            self._phase = "identifying files"
+            titles = [SyncTitle.from_row(r) for r in await db.get_hayaa_sync_titles()]
+            by_key = await self.content_keys.resolve_live(titles)
+            await db.upsert_hayaa_titles([(k, t.plex_guid, t.version_id) for k, t in by_key.items()])
+            known = {k: HayaaTitleRecord.from_row(r) for k, r in (await db.get_hayaa_titles()).items()}
+            self._phase = "pulling community claims"
+            changed = await self.puller.pull_public(by_key, known, result)
+            self._phase = "applying"
+            guids = sorted(set(changed) | {c["plex_guid"] for c in await db.get_hayaa_claims()})
+            result.apply = await self.applier.apply_titles(guids)
+            await self.applier.check_disagreement()
+        except hayaa.PublicReadUnavailable:
+            # The service has not shipped the endpoint yet; keep local cache.
+            logger.info("Hayaa public-read endpoint is not available; using cached claims")
+            result.error = "Community read-only endpoint is not available yet; using cached claims."
+        except hayaa.HayaaBusy as exc:
+            pause = exc.retry_after or DEFAULT_PAUSE_S
+            await db.set_setting("hayaa_paused_until", str(time.time() + pause))
+            result.error = f"Community read is rate-limited; paused for {pause // 60} min"
+            raise
+        except hayaa.HayaaError as exc:
+            result.error = str(exc)
+        finally:
+            self._phase = ""
+            result.finished_at = time.time()
+            payload = result.to_dict()
+            await db.set_setting("hayaa_last_sync", str(result.finished_at))
+            await db.set_setting("hayaa_last_result", json.dumps(payload))
+            events.publish("hayaa_sync", phase="done")
+        logger.info("Hayaa public sync: %s", {k: v for k, v in payload.items() if v})
+        return payload
+
     async def run_sync(self, manual: bool, force: bool = False) -> dict[str, Any]:
         """One sync: describe new files, push changed titles, pull consensus, apply it."""
         if self._lock.locked():
@@ -106,6 +143,9 @@ class HayaaSyncService:
             paused_until = float(await db.get_setting("hayaa_paused_until", "0") or 0)
             if paused_until > time.time():
                 raise hayaa.HayaaBusy(int(paused_until - time.time()))
+            if (await db.get_setting("hayaa_public_read", "1") == "1"
+                    and not hayaa.is_linked()):
+                return await self._run_public_sync(manual)
             result = SyncResult(manual=manual)
             challenges: dict[str, list[int]] = {}
             try:
@@ -173,7 +213,9 @@ class HayaaSyncService:
     async def auto_sync_due(self, now: float | None = None) -> bool:
         """True when automatic sync is on, linked, not paused and the interval has passed."""
         now = now if now is not None else time.time()
-        if await db.get_setting("hayaa_auto_sync", "0") != "1" or not hayaa.is_linked() or self.running():
+        public_read = await db.get_setting("hayaa_public_read", "1") == "1"
+        if (await db.get_setting("hayaa_auto_sync", "0") != "1"
+                or (not hayaa.is_linked() and not public_read) or self.running()):
             return False
         settings = await db.get_all_settings()
         if float(settings.get("hayaa_paused_until") or 0) > now:
