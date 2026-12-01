@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from ... import database as db
 from ... import whenjumpscare
+from ... import whenjumpscare_cache
 from ...logger import get_logger
 
 logger = get_logger(__name__)
@@ -30,7 +31,8 @@ async def fetch_jumpscares(plex_guid: str):
     """Fetch and apply WhenJumpScare's fear timestamps for one film.
 
     On-demand only: the service's terms permit lookups but forbid mirroring its
-    catalogue, so nothing is cached and the file is applied straight to the title.
+    catalogue. Looked-up films are cached locally for a few days so repeat
+    requests do not hit the site again.
     """
     job = await db.get_scan_job_by_guid(plex_guid)
     if job is None:
@@ -51,7 +53,7 @@ async def fetch_jumpscares(plex_guid: str):
         )
 
     try:
-        scares = await whenjumpscare.get_client().find_movie(tmdb_id)
+        scares = await whenjumpscare_cache.get_scares(tmdb_id)
     except whenjumpscare.WhenJumpScareError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

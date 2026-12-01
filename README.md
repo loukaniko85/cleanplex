@@ -545,6 +545,12 @@ Titles can be marked as **ignored** to skip them during background scans:
 | `PUID` / `PGID` | owner of Plex's folder | Docker: user and group the container runs as |
 | `CLEANPLEX_PLEX_MACHINE_ID` | from Plex | Plex's `ProcessedMachineIdentifier`, if it cannot be read from Plex's preferences |
 | `CLEANPLEX_NGINX` | `nginx` | nginx binary used to reload the front door when Plex renews its certificate |
+| `CLEANPLEX_CATALOG_MIRROR` | `1` | Docker: mirror the VideoSkip Exchange index into `/data`; `0` disables |
+| `CLEANPLEX_CATALOG_REFRESH_HOURS` | `24` | Hours between VideoSkip catalogue refreshes |
+| `CLEANPLEX_SKIPDB_MIRROR` | `1` | Docker: mirror SkipDB's public daily dump into `/data`; `0` disables |
+| `CLEANPLEX_SKIPDB_REFRESH_HOURS` | `24` | Hours between SkipDB refreshes |
+| `CLEANPLEX_SKIPDB_DUMP_URL` | SkipDB release URL | Override the SkipDB dump location |
+| `CLEANPLEX_WHENJUMPSCARE_URL` | `https://www.whenjumpscare.com` | Base URL for on-demand jump-scare lookups |
 
 ## Troubleshooting
 

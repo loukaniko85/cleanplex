@@ -67,6 +67,16 @@ interface SearchFile {
   recommended: boolean
 }
 
+interface MirrorStatus {
+  videos: number
+  skips: number
+  last_refresh: string
+  error: string
+  skipdb_count: number
+  skipdb_last_refresh: string
+  skipdb_error: string
+}
+
 interface SearchResult {
   video_id: string
   title: string
@@ -87,6 +97,8 @@ const STATUS_STYLES: Record<string, string> = {
 export default function VideoSkip() {
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [queue, setQueue] = useState<QueueStatus | null>(null)
+  const [mirror, setMirror] = useState<MirrorStatus | null>(null)
+  const [mirrorLoading, setMirrorLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; message: string } | null>(null)
@@ -106,12 +118,14 @@ export default function VideoSkip() {
   const refresh = async () => {
     setLoading(true)
     try {
-      const [c, q] = await Promise.all([
+      const [c, q, m] = await Promise.all([
         api.get<Coverage>('/api/videoskip/coverage'),
         api.get<QueueStatus>('/api/videoskip/queue'),
+        api.get<MirrorStatus>('/api/videoskip/mirror'),
       ])
       setCoverage(c)
       setQueue(q)
+      setMirror(m)
     } catch {
       setMessage({ ok: false, message: 'Could not load VideoSkip status.' })
     } finally {
@@ -260,6 +274,16 @@ export default function VideoSkip() {
     }
   }
 
+  const refreshMirror = async () => {
+    setMirrorLoading(true)
+    try {
+      await api.post('/api/videoskip/mirror/refresh', {})
+      await refresh()
+    } finally {
+      setMirrorLoading(false)
+    }
+  }
+
   const cards = [
     { label: 'Titles', value: coverage?.total ?? 0, tone: 'text-white' },
     { label: 'Have segments', value: coverage?.with_segments ?? 0, tone: 'text-green-400' },
@@ -301,6 +325,29 @@ export default function VideoSkip() {
             className="flex items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-white disabled:opacity-40"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-hayaa-border bg-hayaa-card/80 px-4 py-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="font-medium text-gray-200">Local catalogue mirror</p>
+            <p className="mt-1 text-xs text-muted">
+              VideoSkip: {mirror?.videos ?? 0} videos, {mirror?.skips ?? 0} skip files
+              {mirror?.last_refresh ? ` · ${mirror.last_refresh.slice(0, 16).replace('T', ' ')}` : ''}
+              {' · '}SkipDB: {mirror?.skipdb_count ?? 0} segments
+            </p>
+            {(mirror?.error || mirror?.skipdb_error) && (
+              <p className="mt-1 text-xs text-amber-400">{mirror?.error || mirror?.skipdb_error}</p>
+            )}
+          </div>
+          <button
+            onClick={refreshMirror}
+            disabled={mirrorLoading}
+            className="flex items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2 text-xs text-gray-300 transition-colors hover:border-hayaa-gold/50 hover:text-white disabled:opacity-40"
+          >
+            <RefreshCw size={14} className={mirrorLoading ? 'animate-spin' : ''} /> Refresh mirror
           </button>
         </div>
       </div>

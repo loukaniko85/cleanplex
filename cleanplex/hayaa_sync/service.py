@@ -178,7 +178,7 @@ class HayaaSyncService:
         settings = await db.get_all_settings()
         if float(settings.get("hayaa_paused_until") or 0) > now:
             return False
-        interval_s = max(1, int(settings.get("hayaa_sync_interval_h") or 12)) * 3600
+        interval_s = max(1, int(settings.get("hayaa_sync_interval_h") or 6)) * 3600
         return now - float(settings.get("hayaa_last_sync") or 0) >= interval_s
 
     async def sync_loop(self) -> None:

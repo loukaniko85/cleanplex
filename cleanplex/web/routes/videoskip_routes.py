@@ -11,6 +11,8 @@ from ...logger import get_logger
 from ... import database as db
 from ... import videoskip
 from ... import videoskip_service
+from ... import videoskip_catalog
+from ... import skipdb_catalog
 from ...importers._common import ParseError
 
 logger = get_logger(__name__)
@@ -305,3 +307,24 @@ async def clear_queue():
 async def retry_failed_queue():
     """Requeue failed jobs with a fresh attempt count."""
     return {"queued": await db.retry_failed_videoskip_jobs()}
+
+@router.get("/mirror")
+async def mirror_status():
+    """Return VideoSkip and SkipDB mirror counts and last-refresh state."""
+    counts = await db.count_catalog_rows()
+    return {
+        **counts,
+        "last_refresh": await db.get_catalog_state("last_refresh", ""),
+        "error": await db.get_catalog_state("last_error", ""),
+        "skipdb_count": await db.count_skipdb_rows(),
+        "skipdb_last_refresh": await db.get_skipdb_state("last_sync", ""),
+        "skipdb_error": await db.get_skipdb_state("last_error", ""),
+    }
+
+
+@router.post("/mirror/refresh")
+async def refresh_mirror():
+    """Refresh the VideoSkip catalogue and SkipDB mirror now."""
+    videoskip_result = await videoskip_catalog.refresh()
+    skipdb_result = await skipdb_catalog.refresh()
+    return {"videoskip": videoskip_result, "skipdb": skipdb_result}

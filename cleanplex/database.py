@@ -25,6 +25,9 @@ _DB_PATH: Path | None = None
 DEFAULT_CATEGORY_LEVEL = 4  # importers._common.MAX_LEVEL: everything
 # Serializes concurrent upsert_plex_markers calls so DELETE+INSERT never interleave.
 _marker_upsert_lock = asyncio.Lock()
+# Catalogue refresh and a manual refresh can overlap; one writer keeps the
+# change-detection reads and upserts consistent.
+_catalog_write_lock = asyncio.Lock()
 
 
 def set_db_path(path: Path) -> None:
@@ -250,6 +253,65 @@ CREATE INDEX IF NOT EXISTS idx_videoskip_queue_status ON videoskip_queue(status,
 CREATE TABLE IF NOT EXISTS videoskip_usage (
     day  TEXT PRIMARY KEY,
     used INTEGER DEFAULT 0
+);
+
+-- Local mirrors of third-party timing catalogues. They are refreshed by the
+-- container supervisor and are never pushed to Hayaa as this instance's own
+-- detections (see CLAUDE.md §5.4/§5.7).
+CREATE TABLE IF NOT EXISTS videoskip_catalog_video (
+    video_id       TEXT PRIMARY KEY,
+    title          TEXT    NOT NULL DEFAULT '',
+    year           INTEGER,
+    series         TEXT    NOT NULL DEFAULT '',
+    season         INTEGER,
+    episode        INTEGER,
+    imdb_id        TEXT    NOT NULL DEFAULT '',
+    content_rating TEXT    NOT NULL DEFAULT '',
+    updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_videoskip_catalog_imdb ON videoskip_catalog_video(imdb_id);
+
+CREATE TABLE IF NOT EXISTS videoskip_catalog_skip (
+    skip_id    TEXT PRIMARY KEY,
+    video_id   TEXT    NOT NULL,
+    author     TEXT    NOT NULL DEFAULT '',
+    uploaded   TEXT    NOT NULL DEFAULT '',
+    filters    TEXT    NOT NULL DEFAULT '',
+    downloads  INTEGER DEFAULT 0,
+    body       TEXT    NOT NULL DEFAULT '',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_videoskip_catalog_skip_video ON videoskip_catalog_skip(video_id);
+
+CREATE TABLE IF NOT EXISTS videoskip_catalog_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS skipdb_segment (
+    id           TEXT PRIMARY KEY,
+    imdb_id      TEXT    NOT NULL DEFAULT '',
+    title        TEXT    NOT NULL DEFAULT '',
+    media_type   TEXT    NOT NULL DEFAULT '',
+    season       INTEGER,
+    episode      INTEGER,
+    segment_type TEXT    NOT NULL DEFAULT '',
+    start_ms     INTEGER NOT NULL DEFAULT 0,
+    end_ms       INTEGER NOT NULL DEFAULT 0,
+    score        INTEGER DEFAULT 0,
+    updated_at   TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_skipdb_segment_imdb ON skipdb_segment(imdb_id);
+
+CREATE TABLE IF NOT EXISTS skipdb_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS whenjumpscare_cache (
+    tmdb_id    TEXT PRIMARY KEY,
+    scares_json TEXT NOT NULL DEFAULT '[]',
+    fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS plex_markers (
@@ -5505,3 +5567,251 @@ async def delete_segments_by_source_prefix(plex_guid: str, prefix: str) -> int:
             )
         await conn.commit()
     return removed
+
+
+# ── Local catalogue mirrors ───────────────────────────────────────────────────
+
+async def upsert_catalog_video(video_id: str, fields: dict) -> bool:
+    """Insert or update one VideoSkip catalogue video; True when its row changed."""
+    columns = ("title", "year", "series", "season", "episode", "imdb_id", "content_rating")
+    values = (
+        fields.get("title") or "", fields.get("year"), fields.get("series") or "",
+        fields.get("season"), fields.get("episode"), fields.get("imdb_id") or "",
+        fields.get("content_rating") or "",
+    )
+    async with _catalog_write_lock:
+        async with get_connection() as conn:
+            row = await (await conn.execute(
+                "SELECT title, year, series, season, episode, imdb_id, content_rating "
+                "FROM videoskip_catalog_video WHERE video_id=?",
+                (video_id,),
+            )).fetchone()
+            if row is not None and tuple(row[column] for column in columns) == values:
+                return False
+            await conn.execute(
+                "INSERT INTO videoskip_catalog_video"
+                "(video_id, title, year, series, season, episode, imdb_id, content_rating, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(video_id) DO UPDATE SET "
+                "title=excluded.title, year=excluded.year, series=excluded.series, "
+                "season=excluded.season, episode=excluded.episode, imdb_id=excluded.imdb_id, "
+                "content_rating=excluded.content_rating, updated_at=CURRENT_TIMESTAMP",
+                (video_id, *values),
+            )
+            await conn.commit()
+    return True
+
+
+async def upsert_catalog_skip(
+    skip_id: str, video_id: str, fields: dict, body: str
+) -> bool:
+    """Insert or update one cached skip file; True when its row or body changed."""
+    columns = ("author", "uploaded", "filters", "downloads")
+    values = (
+        fields.get("author") or "", fields.get("uploaded") or "",
+        fields.get("filters") or "", int(fields.get("downloads") or 0), body,
+    )
+    async with _catalog_write_lock:
+        async with get_connection() as conn:
+            row = await (await conn.execute(
+                "SELECT author, uploaded, filters, downloads, body "
+                "FROM videoskip_catalog_skip WHERE skip_id=?",
+                (skip_id,),
+            )).fetchone()
+            if row is not None and tuple(row[column] for column in columns) + (row["body"],) == values:
+                return False
+            await conn.execute(
+                "INSERT INTO videoskip_catalog_skip"
+                "(skip_id, video_id, author, uploaded, filters, downloads, body, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(skip_id) DO UPDATE SET "
+                "video_id=excluded.video_id, author=excluded.author, uploaded=excluded.uploaded, "
+                "filters=excluded.filters, downloads=excluded.downloads, body=excluded.body, "
+                "updated_at=CURRENT_TIMESTAMP",
+                (skip_id, video_id, *values),
+            )
+            await conn.commit()
+    return True
+
+
+async def get_catalog_skip_body(skip_id: str) -> str | None:
+    """Return the cached body for one skip file, or None if it is not mirrored."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT body FROM videoskip_catalog_skip WHERE skip_id=?", (skip_id,)
+        )).fetchone()
+    return row["body"] if row else None
+
+
+async def count_catalog_rows() -> dict:
+    """Return mirrored VideoSkip video and skip counts without loading rows."""
+    async with get_connection() as conn:
+        videos = (await (await conn.execute(
+            "SELECT COUNT(*) AS n FROM videoskip_catalog_video"
+        )).fetchone())["n"]
+        skips = (await (await conn.execute(
+            "SELECT COUNT(*) AS n FROM videoskip_catalog_skip"
+        )).fetchone())["n"]
+    return {"videos": int(videos or 0), "skips": int(skips or 0)}
+
+
+async def iter_catalog_videos() -> list[dict]:
+    """Return mirrored videos that have at least one skip file."""
+    async with get_connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT v.*, (SELECT COUNT(*) FROM videoskip_catalog_skip s "
+            "WHERE s.video_id=v.video_id) AS skip_count "
+            "FROM videoskip_catalog_video v WHERE skip_count > 0 ORDER BY v.video_id"
+        )).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def get_catalog_skips_for_video(video_id: str) -> list[dict]:
+    """Return the cached skip-file rows for one mirrored video."""
+    async with get_connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT * FROM videoskip_catalog_skip WHERE video_id=? ORDER BY skip_id",
+            (video_id,),
+        )).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def set_catalog_state(key: str, value: str) -> None:
+    """Store one VideoSkip mirror status value."""
+    async with get_connection() as conn:
+        await conn.execute(
+            "INSERT INTO videoskip_catalog_state(key, value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        await conn.commit()
+
+
+async def get_catalog_state(key: str, default: str = "") -> str:
+    """Read one VideoSkip mirror status value."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT value FROM videoskip_catalog_state WHERE key=?", (key,)
+        )).fetchone()
+    return row["value"] if row else default
+
+
+async def upsert_skipdb_segment(fields: dict) -> bool:
+    """Insert one SkipDB segment, returning True when it is new or changed."""
+    key = str(fields["id"])
+    values = (
+        fields.get("imdb_id", ""), fields.get("title", ""), fields.get("media_type", ""),
+        fields.get("season"), fields.get("episode"), fields.get("segment_type", ""),
+        int(fields.get("start_ms") or 0), int(fields.get("end_ms") or 0),
+        int(fields.get("score") or 0), str(fields.get("updated_at") or ""),
+    )
+    async with _catalog_write_lock:
+        async with get_connection() as conn:
+            row = await (await conn.execute(
+                "SELECT imdb_id, title, media_type, season, episode, segment_type, "
+                "start_ms, end_ms, score, updated_at FROM skipdb_segment WHERE id=?",
+                (key,),
+            )).fetchone()
+            if row is not None and tuple(row) == values:
+                return False
+            await conn.execute(
+                "INSERT INTO skipdb_segment"
+                "(id, imdb_id, title, media_type, season, episode, segment_type, "
+                "start_ms, end_ms, score, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET imdb_id=excluded.imdb_id, title=excluded.title, "
+                "media_type=excluded.media_type, season=excluded.season, episode=excluded.episode, "
+                "segment_type=excluded.segment_type, start_ms=excluded.start_ms, end_ms=excluded.end_ms, "
+                "score=excluded.score, updated_at=excluded.updated_at",
+                (key, *values),
+            )
+            await conn.commit()
+    return True
+
+
+async def get_skipdb_segments(imdb_id: str, season: int | None = None,
+                              episode: int | None = None) -> list[dict]:
+    """Return mirrored SkipDB rows for an IMDb id (and episode when given)."""
+    sql = "SELECT * FROM skipdb_segment WHERE imdb_id=?"
+    params: list[Any] = [imdb_id]
+    if season is not None and episode is not None:
+        sql += " AND season=? AND episode=?"
+        params.extend([season, episode])
+    sql += " ORDER BY start_ms"
+    async with get_connection() as conn:
+        rows = await (await conn.execute(sql, params)).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def count_skipdb_rows() -> int:
+    """Return the number of mirrored SkipDB segments."""
+    async with get_connection() as conn:
+        row = await (await conn.execute("SELECT COUNT(*) AS n FROM skipdb_segment")).fetchone()
+    return int(row["n"] or 0)
+
+
+async def set_skipdb_state(key: str, value: str) -> None:
+    """Store one SkipDB mirror status value."""
+    async with get_connection() as conn:
+        await conn.execute(
+            "INSERT INTO skipdb_state(key, value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        await conn.commit()
+
+
+async def get_skipdb_state(key: str, default: str = "") -> str:
+    """Read one SkipDB mirror status value."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT value FROM skipdb_state WHERE key=?", (key,)
+        )).fetchone()
+    return row["value"] if row else default
+
+
+async def get_scan_jobs_missing_source(prefix: str, limit: int = 200) -> list[dict]:
+    """Return non-ignored titles with an IMDb id and no segment from `prefix`."""
+    async with get_connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT j.* FROM scan_jobs j WHERE COALESCE(j.ignored,0)=0 "
+            "AND COALESCE(j.imdb_id,'') != '' AND NOT EXISTS ("
+            " SELECT 1 FROM segments s WHERE s.plex_guid=j.plex_guid "
+            " AND (s.source LIKE ? OR s.sources LIKE ?)) ORDER BY j.id LIMIT ?",
+            (prefix + "%", "%" + prefix + "%", limit),
+        )).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def count_segments_by_source_prefix(plex_guid: str, prefix: str) -> int:
+    """Count segments for one title whose source starts with `prefix`."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT COUNT(*) AS n FROM segments WHERE plex_guid=? "
+            "AND (source LIKE ? OR sources LIKE ?)",
+            (plex_guid, prefix + "%", "%" + prefix + "%"),
+        )).fetchone()
+    return int(row["n"] or 0)
+
+
+async def upsert_whenjumpscare_cache(tmdb_id: str, scares: list[dict]) -> None:
+    """Cache the parsed jumpscares for one TMDB id."""
+    async with get_connection() as conn:
+        await conn.execute(
+            "INSERT INTO whenjumpscare_cache(tmdb_id, scares_json, fetched_at) "
+            "VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(tmdb_id) DO UPDATE SET "
+            "scares_json=excluded.scares_json, fetched_at=CURRENT_TIMESTAMP",
+            (tmdb_id, json.dumps(scares)),
+        )
+        await conn.commit()
+
+
+async def get_whenjumpscare_cache(tmdb_id: str) -> dict | None:
+    """Return cached jumpscares and their fetch time, or None when absent."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT scares_json, fetched_at FROM whenjumpscare_cache WHERE tmdb_id=?",
+            (tmdb_id,),
+        )).fetchone()
+    if row is None:
+        return None
+    return {"scares": json.loads(row["scares_json"]), "fetched_at": row["fetched_at"]}

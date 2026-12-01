@@ -8,6 +8,7 @@ import re
 from . import database as db
 from . import segment_files
 from . import videoskip
+from . import videoskip_catalog
 from .importers import skp
 from .importers._common import ParseError
 from .logger import get_logger
@@ -141,7 +142,11 @@ async def apply_skip(
     if not _SKIP_ID_RE.match(str(skip_id)):
         raise InvalidSkipId("Invalid VideoSkip file id.")
 
-    filename, body = await videoskip.get_client().download_skip(skip_id)
+    body = await videoskip_catalog.get_skip_body(skip_id)
+    if body is None:
+        filename, body = await videoskip.get_client().download_skip(skip_id)
+    else:
+        filename = f"videoskip_{skip_id}.skp"
     segments = skp.parse(body)
 
     duration_ms = int(job.get("duration_ms") or 0)
@@ -188,7 +193,9 @@ async def fetch_best(job: dict, replace: bool = False) -> dict | None:
     failures propagate so the caller can record a retryable error.
     """
     args = match_args(job)
-    matches = await videoskip.get_client().find_candidates(**args, limit=1)
+    matches = await videoskip_catalog.find_candidates(**args, limit=1)
+    if not matches:
+        matches = await videoskip.get_client().find_candidates(**args, limit=1)
     if not matches:
         return None
     preferred = await db.get_strict_categories()

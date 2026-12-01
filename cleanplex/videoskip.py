@@ -6,8 +6,9 @@ Parsing is deliberately forgiving: the selectors are small, documented in
 `parse_*` below, and a page-shape change raises `VideoSkipError` rather than
 silently returning wrong matches.
 
-The client never mirrors the catalogue. It performs one lookup at a time, at the
-user's request, and hands the downloaded text to the existing `.skp` parser.
+The client itself never mirrors the catalogue: it performs one lookup at a time
+and hands the downloaded text to the existing `.skp` parser. `videoskip_catalog`
+owns the separate, bounded local mirror used for bulk matching.
 """
 
 from __future__ import annotations
