@@ -351,7 +351,7 @@ Once saved, the token is never sent back to the browser: Settings shows "Saved. 
 
 **Host firewall / CrowdSec.** Only publish 32400. Block 7979, 7981 and 32480–32482 from the internet; 7979 is already loopback-bound in the bridge compose files, but the host firewall is the backstop. CrowdSec can ingest `cleanplex-nginx-access.log` from the container's `logs/` folder: it has client IP, method, path, status and user agent, and deliberately no query string or referrer (Plex tokens). Keep the host's default-deny inbound policy; use CrowdSec bouncers for repeat offenders, and rate-limit at the host/reverse proxy if you expose the UI.
 
-**Image hygiene.** Base images are pinned by digest, nginx by exact package version. CI rebuilds weekly and after security advisories, runs Trivy image scanning and uploads SARIF, and Dependabot proposes base-image, nginx, pip, npm and GitHub Actions updates. Run `trivy image ghcr.io/loukaniko85/cleanplex:latest` locally if you want an immediate scan. Avoid `--privileged`; never mount the Docker socket into this container.
+**Image hygiene.** Base images are pinned by digest, nginx by exact package version. CI rebuilds weekly and after security advisories, runs Trivy image scanning and uploads SARIF, and Dependabot proposes base-image, pip, npm and GitHub Actions updates. A weekly `nginx-update` workflow checks nginx.org stable and opens a PR when a newer stable nginx package exists; it never follows mainline. Run `trivy image ghcr.io/loukaniko85/cleanplex:latest` locally if you want an immediate scan. Avoid `--privileged`; never mount the Docker socket into this container.
 
 ## Web UI Pages
 

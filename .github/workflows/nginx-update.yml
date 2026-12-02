@@ -1,0 +1,38 @@
+name: nginx-update
+
+on:
+  schedule:
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check nginx.org stable packages
+        run: python3 scripts/update_nginx_stable.py
+      - name: Open a PR when the pin moved
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: chore/nginx-stable-update
+          delete-branch: true
+          add-paths: |
+            Dockerfile
+            Dockerfile.gpu
+          commit-message: "chore: update pinned nginx stable"
+          title: "chore: update pinned nginx stable"
+          body: |
+            Updates `ARG NGINX_VERSION` in both Dockerfiles to the newest
+            **stable** package published by nginx.org.
+
+            - Debian package source: `nginx.org/packages/debian` (stable, not mainline)
+            - Ubuntu package source: `nginx.org/packages/ubuntu` (stable, not mainline)
+            - CI rebuilds the CPU and GPU images and runs Trivy.
+
+            Merge only after the Docker smoke test and security scan pass.
