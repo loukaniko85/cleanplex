@@ -9,9 +9,22 @@ COPY frontend/ ./
 # vite writes to ../cleanplex/web/static
 RUN npm run build
 
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
+# nginx.org stable, pinned, instead of Debian's older 1.22. The official
+# package builds stream in statically; we verify that below.
+ARG NGINX_VERSION=1.30.8-1~bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg nginx libnginx-mod-stream nftables tini curl \
+      curl gnupg ca-certificates \
+    && curl -fsSL https://nginx.org/keys/nginx_signing.key \
+       | gpg --dearmor -o /usr/share/keyrings/nginx-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] https://nginx.org/packages/debian $(. /etc/os-release && echo $VERSION_CODENAME) nginx" \
+       > /etc/apt/sources.list.d/nginx.list \
+    && printf 'Package: *\nPin: origin nginx.org\nPin: release o=nginx\nPin-Priority: 900\n' \
+       > /etc/apt/preferences.d/99nginx \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ffmpeg nginx=${NGINX_VERSION} nftables tini \
+    && nginx -V 2>&1 | grep -q -- '--with-stream' \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml LICENSE ./
