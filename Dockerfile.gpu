@@ -33,10 +33,21 @@ WORKDIR /app
 COPY pyproject.toml LICENSE ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/deps.txt \
     && pip install --no-cache-dir -r /tmp/deps.txt
-# nudenet pulls CPU onnxruntime; replace it with the CUDA build. Both provide
-# the same module, so only one may be installed.
+# nudenet pulls CPU onnxruntime; replace it with the CUDA 12.8 build. 1.27+
+# defaults to CUDA 13 on PyPI, so pin the last CUDA 12.8 release that matches
+# this image's CUDA/cuDNN.
+ARG ORT_GPU_VERSION=1.26.0
 RUN pip uninstall -y onnxruntime onnxruntime-gpu \
-    && pip install --no-cache-dir "onnxruntime-gpu>=1.20"
+    && pip install --no-cache-dir "onnxruntime-gpu==${ORT_GPU_VERSION}" \
+    && python - <<'PY'
+import pathlib, subprocess, sys
+import onnxruntime
+lib = pathlib.Path(onnxruntime.__file__).parent / "capi" / "libonnxruntime_providers_cuda.so"
+out = subprocess.run(["ldd", str(lib)], capture_output=True, text=True).stdout
+print(out)
+if "not found" in out:
+    sys.exit("CUDA provider has missing shared libraries")
+PY
 
 COPY cleanplex ./cleanplex
 COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
