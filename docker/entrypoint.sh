@@ -17,6 +17,7 @@ echo "[entrypoint] running as uid=$PUID gid=$PGID"
 
 mkdir -p "$CLEANPLEX_DATA"
 chown -R "$PUID:$PGID" "$CLEANPLEX_DATA"
+chmod 700 "$CLEANPLEX_DATA"
 
 # Host-network mode only: send other machines' traffic for Plex's port to the front door,
 # as scripts/frontdoor/install.sh does on Linux. Loopback is exempt so the proxy reaches Plex.
@@ -44,6 +45,12 @@ cleanup() { [ "$REDIRECT" = "1" ] && nft delete table inet cleanplex 2>/dev/null
 trap cleanup EXIT
 
 export HOME=/tmp
+# Bridge mode needs no root after setup: exec drops the shell entirely, so no
+# privileged parent process remains. Host-network nft mode keeps the parent
+# only to remove its nftables table when the container stops.
+if [ "$REDIRECT" = "0" ]; then
+  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups python -m cleanplex.container
+fi
 setpriv --reuid="$PUID" --regid="$PGID" --clear-groups python -m cleanplex.container &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null || true' TERM INT

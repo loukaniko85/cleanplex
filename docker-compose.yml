@@ -14,6 +14,7 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=256m,mode=1777"]
     cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     pids_limit: 512
     logging:
       driver: json-file
