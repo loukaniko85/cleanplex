@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Cleanplex image (#194): app + ffmpeg + the nginx front door. See README "Docker".
 
-FROM node:22-slim AS frontend
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS frontend
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -9,7 +9,7 @@ COPY frontend/ ./
 # vite writes to ../cleanplex/web/static
 RUN npm run build
 
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 # nginx.org stable, pinned, instead of Debian's older 1.22. The official
 # package builds stream in statically; we verify that below.
 ARG NGINX_VERSION=1.30.8-1~bookworm

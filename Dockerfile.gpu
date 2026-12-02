@@ -2,14 +2,14 @@
 # Cleanplex GPU image (amd64 only): same app as Dockerfile, with CUDA onnxruntime.
 # Use with the NVIDIA Container Toolkit and docker/compose.gpu.yml.
 
-FROM node:22-slim AS frontend
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS frontend
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04@sha256:ac55d124da4882b497f732d8dfd9a702d5447a5f29d08d56da6f64f0a1eb34bc
 
 ARG NGINX_VERSION=1.30.8-1~noble
 RUN apt-get update && apt-get install -y --no-install-recommends \

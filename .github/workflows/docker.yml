@@ -5,6 +5,10 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # Weekly rebuild so base-image and nginx security updates are picked up even
+  # when no code changed. Dependabot proposes the pin bumps separately.
+  schedule:
+    - cron: "0 4 * * 1"
 
 jobs:
   smoke:
