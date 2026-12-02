@@ -180,9 +180,15 @@ def test_episode_series_containment_still_matches():
     ) is not None
 
 
-def test_cut_mismatch_rejects_a_file_from_a_far_shorter_cut():
-    """A 3-minute file against a 45-minute episode must not auto-apply."""
+def test_cut_mismatch_accepts_a_sparse_file_that_ends_early():
+    """A file with no flagged scenes after 3 minutes is still valid for a 45-minute episode."""
     segments = [{"start_ms": 0, "end_ms": 230_000}]
+
+    assert videoskip_service.cut_mismatch_error(segments, 2_700_000) is None
+
+
+def test_cut_mismatch_rejects_a_file_that_runs_past_the_runtime():
+    segments = [{"start_ms": 0, "end_ms": 4_500_000}]
 
     error = videoskip_service.cut_mismatch_error(segments, 2_700_000)
 

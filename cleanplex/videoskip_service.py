@@ -120,7 +120,9 @@ def cut_mismatch_error(segments: list[dict], duration_ms: int) -> str | None:
     if duration_ms <= 0 or not segments:
         return None
     implied = max(seg["end_ms"] for seg in segments)
-    if implied < duration_ms * 0.5 or implied > duration_ms * 1.5:
+    # A file may legitimately have no flagged scenes after its first half; only
+    # cues that run past the title prove a different cut or a wrong title.
+    if implied > duration_ms * 1.5:
         return (
             f"Skip file's timings end at {implied}ms but this title is "
             f"{duration_ms}ms long — it was authored for a different cut or "
