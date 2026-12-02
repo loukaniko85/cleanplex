@@ -4,16 +4,20 @@
 
 **Repository:** https://github.com/loukaniko85/Cleanplex · **Releases:** https://github.com/loukaniko85/Cleanplex/releases
 
-> This is the loukaniko85 fork of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). It adds VideoSkip Exchange, WhenJumpScare, filter presets and safeguards for imported segments; the front door, community sync and scanning pipeline are upstream's work. Docker images for this fork are published as `ghcr.io/loukaniko85/cleanplex`. Cleanplex is independent of Plex and is not made or endorsed by Plex.
+> This is the loukaniko85 fork of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). It adds local VideoSkip/SkipDB mirrors, a WhenJumpScare cache, a coverage command center, watched-folder imports, priority scanning, per-user profiles and safeguards for imported segments; the front door, community sync and scanning pipeline are upstream's work. Docker images for this fork are published as `ghcr.io/loukaniko85/cleanplex`. Cleanplex is independent of Plex and is not made or endorsed by Plex.
 
 A home server service that watches your Plex streams and, for the accounts you choose, **skips or mutes** the parts of a film that contain nudity or profanity. The scenes are found ahead of time by scanning your library (or imported from skip files other people have made); at playback time it is only a database lookup.
 
 ## What this fork adds
 
-Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.2.6** and adds:
+Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.3.0** and adds:
 
-- **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. Matching prefers the IMDb/TMDB IDs Plex supplies, then title + year or show + season/episode. Nothing is mirrored. See [Importing Skip Files](#importing-skip-files).
-- **WhenJumpScare for films.** Fetch human-timed fear markers on demand from the same page; they are never cached or mirrored.
+- **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue index is mirrored locally and refreshed every 24 hours; matching prefers IMDb/TMDB IDs, then title + year or show + season/episode. See [Importing Skip Files](#importing-skip-files).
+- **SkipDB and WhenJumpScare.** SkipDB's open daily dump adds intro/recap/outro/preview timings. WhenJumpScare fear markers are fetched on demand and cached per film for seven days, never bulk-copied.
+- **Coverage command center.** A `/coverage` page shows every title's state (local, imported, community, available or missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
+- **Watched import folder.** Point `import_watch_dir` at a folder of `.skp`/`.edl`/`.mcf`/`.txt` files; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
+- **Priority scanning.** The queue runs currently watched and recently watched titles first, then recently added ones; *Prioritise selected* on Coverage makes a manual choice win.
+- **Community reads without an account.** Accepted Hayaa claims are pulled anonymously every six hours; signing in is only for contributing scans, votes and verification.
 - **Per-user filtering profiles.** Pick Adults (the default), Teens, Kids or Custom on each user's row; choosing a preset enables filtering and applies its levels. See [Users](#users-under-settings).
 - **Additive segment merging with provenance.** Overlapping same-category ranges from several sources are merged and both sources recorded in `sources`; different categories stay separate so each user's strictness still decides what fires. Shared claims are left untouched.
 - **Rescan keeps your imports.** A rescan only replaces detector output — imported, subtitle, manual and external segments survive.
@@ -76,7 +80,7 @@ The web UI has no login and listens on `http://localhost:7979` by default; expos
 
 ### Docker (NAS, Unraid, Synology, QNAP, TrueNAS, any Docker host)
 
-The image `ghcr.io/loukaniko85/cleanplex:0.2.6` (also tagged `:0.2` and `:latest`) needs no manual setup. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
+The image `ghcr.io/loukaniko85/cleanplex:0.3.0` (also tagged `:0.3` and `:latest`) needs no manual setup. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
 
 **New setup (Plex and Cleanplex together):** set `MEDIA_PATH` (and optionally `PLEX_CONFIG`, `PUID`, `PGID`, `TZ`) in a `.env` file and run `docker compose up -d` with [docker-compose.yml](docker-compose.yml). Claim the server at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. Cleanplex joins Plex's network, and the host's port 32400 goes to the front door, so every client passes it.
 
@@ -84,7 +88,7 @@ The image `ghcr.io/loukaniko85/cleanplex:0.2.6` (also tagged `:0.2` and `:latest
 
 **Plex uses host networking:** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables rule on the host for the lifetime of the container and needs a kernel with nftables (many Synology models do not have it; use the existing-plex file there).
 
-**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.2.6` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
+**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.3.0` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
 
 **Home Assistant:** upstream's [ha-cleanplex](https://github.com/nazmolla/ha-cleanplex) integration (HACS custom repository) works with this fork too — it only polls the web API. It shows scan queue, progress, streams and front door state, and can pause scanning.
 
@@ -291,7 +295,8 @@ Two ways in:
   title is first discovered and the scan is skipped entirely.
 - **Browse** — open a title's *Segments* view and use the import box to upload a file or paste a list.
 - **VideoSkip page** — search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded file with one click; optionally let a bounded background queue fetch missing titles. Matching uses IMDb/TMDB IDs when Plex supplies them, otherwise title + year or show + season/episode.
-- **Jump scares** — fetch human-timed fear markers for films from [WhenJumpScare](https://www.whenjumpscare.com/). On demand only: nothing is cached or mirrored.
+- **Jump scares** — fetch human-timed fear markers for films from [WhenJumpScare](https://www.whenjumpscare.com/). Looked-up films are cached for seven days; the catalogue is never bulk-mirrored.
+- **Watched folder** — set `import_watch_dir` and drop files into it. Filenames like `Film (2020).skp` match by title and year; a sidecar `.json` can supply `imdb_id`, `title` or `year`. Files are imported once and moved to `done/`.
 
 Imported timings are authored against a specific cut of a film. Cleanplex checks them against the
 title's runtime and warns when they do not line up, since an extended edition will throw every
@@ -380,6 +385,13 @@ Tabs (linkable with `?tab=`), and sections that can be minimised (remembered per
 
 A user with no saved profile follows the Adults levels: nudity and sex at 3, violence, language, discrimination and commercials at 2, and drugs, fear and dispensable scenes off. Unset categories never fall back to "filter everything".
 
+#### Coverage
+- **Per-title source status** — local scan, VideoSkip, SkipDB, WhenJumpScare and community claims in one table
+- **Filters and search** — state, library and title search, with summary counts
+- **Resolve selected** — up to 50 titles at once, trying VideoSkip, SkipDB and a forced local scan
+- **Prioritise selected** — put chosen titles ahead of the automatic queue order
+- **Watched import status** — configured folder, imported count and errors
+
 #### Settings
 - **Plex Connection** — Server URL and token, with a connection test
 - **Users** — Per-account filtering and category levels (above)
@@ -388,6 +400,7 @@ A user with no saved profile follows the Adults levels: nudity and sex at 3, vio
 - **NudeNet Detection** — Model (320n / 640m), confidence threshold, scan frame interval, detector labels, per-label thresholds
 - **SigLIP Fallback** — Enable it, threshold, per-label thresholds, consecutive frames, end-credits handling, the false-positive verifier
 - **Segments** — Merge gap, refinement step (with how many older segments still wait for refinement), minimum hits
+- **Coverage & import** — watched-folder directory, mirror status and priority controls
 - **Community Sync** — Share segments with other Cleanplex servers (below)
 - Profanity wordlist and log level are stored as settings (`profanity_wordlist`, `log_level`)
 
@@ -506,7 +519,7 @@ The Dashboard shows a **Controllable** badge per stream so you can see which cli
 
 The queue is stored in the database, so the Dashboard, the Browse page and the scan workers all see the same list, and it survives restarts. Each worker claims the next title from the database in one step, so a title is never scanned twice and a title being scanned is never picked up again.
 
-- **Order** — Movies newest first, then TV shows grouped so a show's episodes run together
+- **Order** — Forced scans first, then manual priority, then currently/recently watched titles, recently added titles, and finally the normal queue order
 - **Force priority** — Titles you "Scan Now" always run before everything else, and may run outside the scan window
 - **Self-healing** — Any pending title the scanner is allowed to scan (not ignored, library not excluded, rating in your filter) is queued automatically, whichever way it reached the database
 
