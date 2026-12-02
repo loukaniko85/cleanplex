@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach bundles to (e.g. v0.2.3)"
+        description: "Release tag to build and attach bundles to (e.g. v0.3.0)"
         required: true
         type: string
 
@@ -55,12 +55,14 @@ jobs:
             --exclude='*.pyc' \
             --exclude='.env' \
             ./ bundle/
-          tar -czf hayaa-for-plex.tar.gz -C bundle .
-          (cd bundle && zip -qr ../hayaa-for-plex.zip .)
+          VERSION="${TAG#v}"
+          tar -czf "cleanplex-${VERSION}.tar.gz" -C bundle .
+          (cd bundle && zip -qr "../cleanplex-${VERSION}.zip" .)
 
       - name: Attach bundles to GitHub release
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --generate-notes
           fi
-          gh release upload "$TAG" hayaa-for-plex.tar.gz hayaa-for-plex.zip --clobber
+          VERSION="${TAG#v}"
+          gh release upload "$TAG" "cleanplex-${VERSION}.tar.gz" "cleanplex-${VERSION}.zip" --clobber
