@@ -291,6 +291,7 @@ async def library_watcher_loop(get_config_fn, get_client_fn) -> None:
                         "library_title": i.library_title, "content_rating": i.content_rating,
                         "media_type": i.media_type, "year": i.year, "show_guid": i.show_guid,
                         "part_files": json.dumps(i.part_files), "duration_ms": i.duration_ms,
+                        "last_viewed_at": int(getattr(i, "last_viewed_at", 0) or 0),
                         "versions": _item_versions_payload(i),
                     }
                     for i in fresh
@@ -356,6 +357,8 @@ async def library_watcher_loop(get_config_fn, get_client_fn) -> None:
                     await enqueue_versions(to_queue_vids)
                 if to_queue_guids:
                     await enqueue_many(to_queue_guids)
+
+            await db.refresh_priority_scores()
 
         except Exception as exc:
             logger.warning("Library watcher error: %s", exc)

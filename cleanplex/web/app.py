@@ -28,6 +28,8 @@ from .routes.enforcement_routes import router as enforcement_router
 from .routes.setup_routes import router as setup_router
 from .routes.videoskip_routes import router as videoskip_router
 from .routes.jumpscare_routes import router as jumpscare_router
+from .routes.coverage_routes import router as coverage_router
+from .routes.import_watch_routes import router as import_watch_router
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -94,6 +96,8 @@ def create_app() -> FastAPI:
     app.include_router(setup_router)
     app.include_router(videoskip_router)
     app.include_router(jumpscare_router)
+    app.include_router(coverage_router)
+    app.include_router(import_watch_router)
 
     # Serve built React frontend (if present)
     if STATIC_DIR.exists():

@@ -104,6 +104,8 @@ class MediaItem:
     part_files: list = field(default_factory=list)
     imdb_id: str = ""
     tmdb_id: str = ""
+    # Plex's lastViewedAt (unix seconds); 0 when never watched.
+    last_viewed_at: int = 0
     # Plex part ids of every media version; a direct file request names one of these (#184).
     part_ids: list = field(default_factory=list)
     versions: list[MediaVersion] = field(default_factory=list)
@@ -680,6 +682,7 @@ class PlexClient:
                 part_files=part_files,
                 imdb_id=imdb_id,
                 tmdb_id=tmdb_id,
+                last_viewed_at=int(getattr(item, "lastViewedAt", 0) or 0),
                 part_ids=part_ids,
                 duration_ms=first.duration_ms if first and first.duration_ms else item_duration,
                 versions=versions,

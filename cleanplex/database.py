@@ -504,6 +504,16 @@ CREATE TABLE IF NOT EXISTS plex_title_cache (
     UNIQUE(library_id, rating_key)
 );
 CREATE INDEX IF NOT EXISTS idx_plex_title_cache_library ON plex_title_cache(library_id);
+
+CREATE TABLE IF NOT EXISTS import_watch_seen (
+    path       TEXT PRIMARY KEY,
+    size       INTEGER DEFAULT 0,
+    mtime      INTEGER DEFAULT 0,
+    status     TEXT DEFAULT 'done',
+    error      TEXT DEFAULT '',
+    imported   INTEGER DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 DEFAULT_SETTINGS = {
@@ -700,6 +710,10 @@ async def init_db() -> None:
             # (ABUSE_RESISTANCE §7), so a pulled segment takes its labels from this server's scan.
             "ALTER TABLE hayaa_claims ADD COLUMN verify_labels TEXT DEFAULT ''",
             "CREATE INDEX IF NOT EXISTS idx_scan_jobs_queue ON scan_jobs(status, queue_pos)",
+            "ALTER TABLE scan_jobs ADD COLUMN last_viewed_at INTEGER DEFAULT 0",
+            "ALTER TABLE scan_jobs ADD COLUMN priority INTEGER DEFAULT 0",
+            "ALTER TABLE scan_jobs ADD COLUMN manual_priority INTEGER DEFAULT 0",
+            "CREATE INDEX IF NOT EXISTS idx_scan_jobs_priority ON scan_jobs(priority DESC)",
         ]
         for stmt in migrations:
             try:
@@ -2906,14 +2920,15 @@ async def upsert_scan_job(
     part_ids: str = "",
     imdb_id: str = "",
     tmdb_id: str = "",
+    last_viewed_at: int = 0,
 ) -> None:
     """Insert a scan job if missing and ensure it has at least one title_versions row."""
     async with get_connection() as conn:
         await conn.execute(
             "INSERT OR IGNORE INTO scan_jobs"
-            "(plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id),
+            "(plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id, last_viewed_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id, last_viewed_at),
         )
         has_v = await (await conn.execute(
             "SELECT 1 FROM title_versions WHERE plex_guid=? LIMIT 1", (plex_guid,)
@@ -2992,7 +3007,7 @@ async def upsert_scan_jobs_batch(jobs: list[dict]) -> int:
             j["plex_guid"], j["title"], j["file_path"], j.get("part_files", ""), j["rating_key"],
             j["library_id"], j["library_title"], j.get("content_rating", ""), j.get("media_type", "movie"),
             j.get("year"), j.get("show_guid", ""), j.get("show_rating_key", ""), j.get("duration_ms", 0),
-            j.get("imdb_id", ""), j.get("tmdb_id", ""),
+            j.get("imdb_id", ""), j.get("tmdb_id", ""), int(j.get("last_viewed_at") or 0),
         )
         for j in jobs
     ]
@@ -3000,8 +3015,8 @@ async def upsert_scan_jobs_batch(jobs: list[dict]) -> int:
         before = conn.total_changes
         await conn.executemany(
             "INSERT OR IGNORE INTO scan_jobs"
-            "(plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "(plex_guid, title, file_path, part_files, rating_key, library_id, library_title, content_rating, media_type, year, show_guid, show_rating_key, duration_ms, imdb_id, tmdb_id, last_viewed_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             rows,
         )
         await conn.commit()
@@ -3014,6 +3029,16 @@ async def upsert_scan_jobs_batch(jobs: list[dict]) -> int:
              j["show_guid"], j.get("show_rating_key", ""))
             for j in jobs if j.get("show_guid")
         ]
+        view_rows = [
+            (int(j.get("last_viewed_at") or 0), j["plex_guid"])
+            for j in jobs if int(j.get("last_viewed_at") or 0)
+        ]
+        if view_rows:
+            await conn.executemany(
+                "UPDATE scan_jobs SET last_viewed_at=? WHERE plex_guid=? AND last_viewed_at != ?",
+                [(v, guid, v) for v, guid in view_rows],
+            )
+            await conn.commit()
         if show_rows:
             await conn.executemany(
                 "UPDATE scan_jobs SET media_type='episode', show_guid=?, show_rating_key=? "
@@ -3793,7 +3818,8 @@ async def set_ignored(plex_guid: str, ignored: bool) -> None:
 # queued, lower runs first, force_scan versions run before the rest. Workers claim per version
 # with claim_next_scan_job so multi-version titles scan independently without double claiming.
 
-_QUEUE_ORDER = "COALESCE(v.force_scan,0) DESC, v.queue_pos, v.id"
+_QUEUE_ORDER = ("COALESCE(v.force_scan,0) DESC, COALESCE(j.manual_priority,0) DESC, "
+               "COALESCE(j.priority,0) DESC, v.queue_pos, v.id")
 _QUEUE_SELECT_FROM = (
     "SELECT v.*, v.id AS version_id, j.title, j.rating_key, j.library_id, j.library_title, "
     "j.media_type, j.content_rating, j.year, j.show_guid, j.show_rating_key, "
@@ -5829,3 +5855,146 @@ async def get_whenjumpscare_cache(tmdb_id: str) -> dict | None:
     if row is None:
         return None
     return {"scares": json.loads(row["scares_json"]), "fetched_at": row["fetched_at"]}
+
+
+# ── Coverage, priority and watched import ─────────────────────────────────────
+
+async def refresh_priority_scores(now: int | None = None) -> None:
+    """Recompute automatic scan priority from watch recency and arrival date."""
+    now = int(now if now is not None else datetime.now(timezone.utc).timestamp())
+    recent = now - 30 * 86400
+    async with get_connection() as conn:
+        await conn.execute(
+            "UPDATE scan_jobs SET priority = "
+            "CASE WHEN COALESCE(last_viewed_at,0) >= ? THEN 500 "
+            "WHEN COALESCE(last_viewed_at,0) > 0 THEN 200 ELSE 0 END "
+            "+ CASE WHEN CAST(strftime('%s', created_at) AS INTEGER) >= ? THEN 100 ELSE 0 END",
+            (recent, recent),
+        )
+        await conn.commit()
+
+
+async def set_manual_priority(plex_guids: list[str], value: int = 1) -> int:
+    """Mark titles as manually prioritised; they sort ahead of automatic scores."""
+    if not plex_guids:
+        return 0
+    async with get_connection() as conn:
+        changed = 0
+        for i in range(0, len(plex_guids), 500):
+            chunk = plex_guids[i:i + 500]
+            cur = await conn.execute(
+                f"UPDATE scan_jobs SET manual_priority=? WHERE plex_guid IN ({_in(chunk)})",
+                (1 if value else 0, *chunk),
+            )
+            changed += cur.rowcount
+        await conn.commit()
+    return changed
+
+
+_COVERAGE_BASE = (
+    "SELECT j.plex_guid, j.title, j.year, j.media_type, j.library_id, j.library_title, "
+    "j.last_viewed_at, "
+    "(SELECT COUNT(*) FROM segments s WHERE s.plex_guid=j.plex_guid "
+    " AND COALESCE(s.false_positive,0)=0) AS local_segments, "
+    "(SELECT q.status FROM videoskip_queue q WHERE q.plex_guid=j.plex_guid "
+    " ORDER BY q.id DESC LIMIT 1) AS videoskip_status, "
+    "(SELECT COUNT(*) FROM skipdb_segment d WHERE d.imdb_id=j.imdb_id) AS skipdb_matches, "
+    "(SELECT COUNT(*) FROM whenjumpscare_cache w WHERE w.tmdb_id=j.tmdb_id) AS jumpscare_available, "
+    "(SELECT COUNT(*) FROM hayaa_claims c WHERE c.plex_guid=j.plex_guid) AS community_claims "
+    "FROM scan_jobs j WHERE COALESCE(j.ignored,0)=0"
+)
+_COVERAGE_STATE = (
+    "CASE WHEN local_segments > 0 THEN 'local' "
+    "WHEN videoskip_status = 'done' THEN 'imported' "
+    "WHEN community_claims > 0 THEN 'community' "
+    "WHEN skipdb_matches > 0 OR jumpscare_available > 0 THEN 'available' "
+    "ELSE 'missing' END"
+)
+
+
+async def get_coverage_titles(limit: int = 50, offset: int = 0,
+                              library_id: str | None = None,
+                              state: str | None = None,
+                              query: str | None = None) -> list[dict]:
+    """Return one paginated coverage row per title."""
+    where: list[str] = []
+    params: list[Any] = []
+    if library_id:
+        where.append("library_id=?")
+        params.append(library_id)
+    if query:
+        where.append("title LIKE ?")
+        params.append(f"%{query}%")
+    if state:
+        where.append("coverage_state=?")
+        params.append(state)
+    sql = f"SELECT * FROM (SELECT *, {_COVERAGE_STATE} AS coverage_state FROM ({_COVERAGE_BASE}))"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY COALESCE(last_viewed_at,0) DESC, title LIMIT ? OFFSET ?"
+    params.extend([limit, offset])
+    async with get_connection() as conn:
+        rows = await (await conn.execute(sql, params)).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def get_coverage_counts() -> dict:
+    """Return coverage counts by state without loading rows."""
+    sql = f"SELECT coverage_state, COUNT(*) AS n FROM (SELECT {_COVERAGE_STATE} AS coverage_state FROM ({_COVERAGE_BASE})) GROUP BY coverage_state"
+    async with get_connection() as conn:
+        rows = await (await conn.execute(sql)).fetchall()
+    counts = {"local": 0, "imported": 0, "community": 0, "available": 0, "missing": 0}
+    for row in rows:
+        counts[str(row["coverage_state"])] = int(row["n"] or 0)
+    counts["total"] = sum(counts.values())
+    return counts
+
+
+async def find_scan_jobs_by_title(title: str, year: int | None = None) -> list[dict]:
+    """Find titles by case-insensitive exact title, optionally with a year."""
+    sql = "SELECT * FROM scan_jobs WHERE title = ? COLLATE NOCASE"
+    params: list[Any] = [title]
+    if year:
+        sql += " AND year=?"
+        params.append(year)
+    sql += " ORDER BY id LIMIT 5"
+    async with get_connection() as conn:
+        rows = await (await conn.execute(sql, params)).fetchall()
+    return [dict(row) for row in rows]
+
+
+async def get_import_watch_seen(path: str) -> dict | None:
+    """Return the last import result for one watched-file path."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT * FROM import_watch_seen WHERE path=?", (path,)
+        )).fetchone()
+    return dict(row) if row else None
+
+
+async def upsert_import_watch_seen(path: str, size: int, mtime: int,
+                                   status: str, error: str = "",
+                                   imported: int = 0) -> None:
+    """Record one watched-file outcome so a restart never re-imports it."""
+    async with get_connection() as conn:
+        await conn.execute(
+            "INSERT INTO import_watch_seen(path,size,mtime,status,error,imported,updated_at) "
+            "VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(path) DO UPDATE SET "
+            "size=excluded.size, mtime=excluded.mtime, status=excluded.status, "
+            "error=excluded.error, imported=excluded.imported, updated_at=CURRENT_TIMESTAMP",
+            (path, size, mtime, status, error, imported),
+        )
+        await conn.commit()
+
+
+async def count_import_watch_seen() -> dict:
+    """Return watched-import counts by status."""
+    async with get_connection() as conn:
+        rows = await (await conn.execute(
+            "SELECT status, COUNT(*) AS n FROM import_watch_seen GROUP BY status"
+        )).fetchall()
+    out = {"done": 0, "error": 0, "skipped": 0}
+    for row in rows:
+        out[str(row["status"])] = int(row["n"] or 0)
+    out["total"] = sum(out.values())
+    return out

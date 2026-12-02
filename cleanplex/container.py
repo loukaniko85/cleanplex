@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 
 from . import database as db
+from . import import_watch
 from . import skipdb_catalog
 from . import videoskip_catalog
 from .frontdoor import FRONT_PORT, find_plex_paths, write_frontdoor
@@ -210,9 +211,10 @@ async def _amain() -> int:
     door = asyncio.create_task(frontdoor_supervisor(stop))
     catalog = asyncio.create_task(videoskip_catalog.catalog_supervisor(stop))
     skipdb = asyncio.create_task(skipdb_catalog.skipdb_supervisor(stop))
+    imports = asyncio.create_task(import_watch.import_watch_supervisor(stop))
     code = await app.wait()
     stop.set()
-    await asyncio.gather(door, catalog, skipdb)
+    await asyncio.gather(door, catalog, skipdb, imports)
     return code
 
 

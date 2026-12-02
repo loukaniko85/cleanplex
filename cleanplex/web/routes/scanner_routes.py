@@ -397,3 +397,15 @@ async def train_verifier():
     _tasks.add(task)  # a bare task can be garbage-collected mid-run
     task.add_done_callback(_tasks.discard)
     return {"ok": True}
+
+
+class PriorityRequest(BaseModel):
+    """Mark titles as manually prioritised (or clear the flag)."""
+    plex_guids: list[str] = Field(min_length=1, max_length=500)
+    priority: bool = True
+
+
+@router.post("/priority")
+async def set_priority(payload: PriorityRequest):
+    """Move watched or manually chosen titles ahead of the automatic queue score."""
+    return {"changed": await db.set_manual_priority(payload.plex_guids, payload.priority)}
