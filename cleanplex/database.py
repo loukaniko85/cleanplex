@@ -1125,7 +1125,7 @@ async def get_skip_events(
     where, params = _skip_event_range(start, end)
     async with get_connection() as conn:
         rows = await conn.execute_fetchall(
-            f"SELECT * FROM skip_events{where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM skip_events{where} ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
         return [dict(r) for r in rows]
@@ -2309,7 +2309,7 @@ async def delete_segments_for_version(version_id: int) -> int:
 async def get_all_segments(limit: int = 200, offset: int = 0) -> list[dict]:
     async with get_connection() as conn:
         rows = await conn.execute_fetchall(
-            f"SELECT * FROM segments WHERE {_ACTIVE} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM segments WHERE {_ACTIVE} ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?",
             (limit, offset),
         )
         return [dict(r) for r in rows]

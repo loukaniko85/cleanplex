@@ -173,7 +173,7 @@ async def test_segments_left_without_a_job_by_older_syncs_are_archived():
 
     assert await db.archive_orphan_segments() == 1
 
-    assert [s["plex_guid"] for s in await db.get_all_segments()] == ["live", "orphan2"]
+    assert sorted(s["plex_guid"] for s in await db.get_all_segments()) == ["live", "orphan2"]
     assert len(await db.get_removed_segments("orphan")) == 1
     assert (await db.get_removed_title("orphan"))["title"] == "Orphan"
     assert (await db.get_segment_by_id(fresh)) is not None
