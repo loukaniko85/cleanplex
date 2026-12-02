@@ -127,7 +127,9 @@ async def _first_run_configuration(marker: Path) -> None:
 async def _run_nginx(conf: Path, stop: asyncio.Event) -> int | None:
     """Run nginx in the foreground until it exits or `stop` is set; returns its exit code (None if stopped)."""
     nginx = os.environ.get("CLEANPLEX_NGINX", "nginx")
-    err_log = conf.parent / "cleanplex-nginx-error.log"
+    logs_dir = DATA_DIR / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    err_log = logs_dir / "cleanplex-nginx-error.log"
     test = await asyncio.create_subprocess_exec(nginx, "-e", str(err_log), "-t", "-c", str(conf), "-q",
                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
     _, err = await test.communicate()

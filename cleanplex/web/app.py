@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import os
 import traceback
 from pathlib import Path
@@ -68,7 +70,44 @@ def create_app() -> FastAPI:
             exc,
             traceback.format_exc(),
         )
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
+        # Never return internal details to a remote client; the log has the traceback.
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return response
+
+    auth_user = os.environ.get("CLEANPLEX_AUTH_USER", "").strip()
+    auth_password = os.environ.get("CLEANPLEX_AUTH_PASSWORD", "")
+    if auth_password:
+        expected_user = auth_user or "admin"
+
+        def _unauthorized() -> JSONResponse:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"},
+                headers={"WWW-Authenticate": 'Basic realm="Cleanplex", charset="UTF-8"'},
+            )
+
+        @app.middleware("http")
+        async def _basic_auth(request: Request, call_next):
+            if request.url.path == "/api/health":
+                return await call_next(request)
+            header = request.headers.get("authorization", "")
+            if header.lower().startswith("basic "):
+                try:
+                    raw = base64.b64decode(header.split(" ", 1)[1], validate=True).decode("utf-8")
+                    user, password = raw.split(":", 1)
+                except (ValueError, UnicodeDecodeError):
+                    return _unauthorized()
+                if hmac.compare_digest(user, expected_user) and hmac.compare_digest(password, auth_password):
+                    return await call_next(request)
+            return _unauthorized()
 
     # The SPA is served from this origin and the Vite dev server proxies /api, so no
     # cross-origin caller is needed; extra origins are opt-in (#155).
@@ -79,6 +118,11 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.get("/api/health", include_in_schema=False)
+    async def health():
+        """Unauthenticated liveness probe for the container healthcheck."""
+        return {"ok": True}
 
     app.include_router(settings_router)
     app.include_router(sessions_router)

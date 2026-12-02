@@ -31,5 +31,5 @@ VOLUME /data
 # 7979: web UI. 32480: the front door (publish it as Plex's public port, 32400).
 EXPOSE 7979 32480
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD curl -fsS http://127.0.0.1:7979/api/settings >/dev/null || exit 1
+  CMD curl -fsS http://127.0.0.1:7979/api/health >/dev/null || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]

@@ -40,7 +40,8 @@ async def test_priority_prefers_recently_watched(setup_db):
     assert (await db.get_scan_job_by_guid("old"))["priority"] == 300
 
 
-async def test_watched_folder_imports_once_and_moves_file(setup_db, tmp_path):
+async def test_watched_folder_imports_once_and_moves_file(setup_db, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLEANPLEX_IMPORT_ROOT", str(tmp_path))
     await _job("g1", "Film", year=2020)
     await db.set_setting("import_watch_dir", str(tmp_path))
     source = tmp_path / "Film (2020).skp"

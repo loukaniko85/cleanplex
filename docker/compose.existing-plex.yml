@@ -5,11 +5,11 @@
 # Cleanplex publishes host port 32400 itself, so clients, Plex Remote Access and apps keep working.
 services:
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.3.1
+    image: ghcr.io/loukaniko85/cleanplex:0.3.2
     restart: unless-stopped
     ports:
       - "32400:32480"   # the front door takes Plex's public port
-      - "7979:7979"
+      - "127.0.0.1:7979:7979"   # web UI stays local; publish only if you add auth
     environment:
       CLEANPLEX_PLEX_DATA: /plex-config
       CLEANPLEX_PLEX_UPSTREAM: ${PLEX_HOST:-plex}:32400   # your Plex container's name on the shared network

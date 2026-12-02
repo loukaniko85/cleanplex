@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from pathlib import Path
 
@@ -70,7 +71,11 @@ async def scan_once() -> dict:
     raw = (await db.get_setting("import_watch_dir", "") or "").strip()
     if not raw:
         return {"enabled": False, "scanned": 0, "imported": 0, "errors": []}
-    root = Path(raw)
+    root = Path(raw).resolve()
+    allowed = Path(os.environ.get("CLEANPLEX_IMPORT_ROOT", os.environ.get("CLEANPLEX_DATA", "/data"))).resolve()
+    if root != allowed and allowed not in root.parents:
+        return {"enabled": True, "scanned": 0, "imported": 0,
+                "errors": [f"Watched folder must be inside {allowed}"]}
     if not root.is_dir():
         return {"enabled": True, "scanned": 0, "imported": 0,
                 "errors": [f"Watched folder does not exist: {root}"]}

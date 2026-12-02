@@ -65,3 +65,15 @@ def test_nginx_config_keeps_the_safety_rules():
     assert "listen [::]:32480;" in conf
     # The port must survive in Host: Plex builds redirect URLs from it.
     assert "proxy_set_header Host $http_host;" in conf and "Host $host;" not in conf
+
+
+def test_nginx_logs_redact_query_strings_and_live_under_data(tmp_path):
+    from pathlib import Path
+    conf = frontdoor.render_nginx_conf(
+        Path("/c.pem"), Path("/k.pem"), logs_dir=str(tmp_path / "logs")
+    )
+    assert f"access_log {tmp_path / 'logs'}/cleanplex-nginx-access.log cleanplex;" in conf
+    assert "log_format cleanplex" in conf
+    assert "$request_method $uri" in conf
+    assert "$request " not in conf
+    assert "server_tokens off;" in conf

@@ -20,10 +20,10 @@ services:
       - ${MEDIA_PATH:?set MEDIA_PATH to your media folder}:${MEDIA_PATH}
     ports:
       - "32400:32480"   # the front door, not Plex: clients keep using port 32400
-      - "7979:7979"     # Cleanplex web UI
+      - "127.0.0.1:7979:7979"   # web UI stays local; publish only if you add auth
 
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.3.1
+    image: ghcr.io/loukaniko85/cleanplex:0.3.2
     restart: unless-stopped
     network_mode: service:plex
     depends_on: [plex]

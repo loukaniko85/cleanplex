@@ -4,13 +4,14 @@
 #   docker compose -f docker/compose.host-network.yml up -d
 services:
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.3.1
+    image: ghcr.io/loukaniko85/cleanplex:0.3.2
     restart: unless-stopped
     network_mode: host
     cap_add: [NET_ADMIN]
     environment:
       CLEANPLEX_PLEX_DATA: /plex-config
       CLEANPLEX_REDIRECT: nft
+      CLEANPLEX_HOST: 127.0.0.1   # UI stays local; override only with auth
     volumes:
       - ${PLEX_CONFIG:?set PLEX_CONFIG to your Plex /config folder}:/plex-config:ro
       - ${MEDIA_PATH:?set MEDIA_PATH}:${MEDIA_PATH}:ro
