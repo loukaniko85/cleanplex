@@ -76,8 +76,6 @@ export const en = {
   nav_browse: 'Browse',
   nav_analytics: 'Analytics',
   nav_settings: 'Settings',
-  settings_sec_language: 'Language',
-  settings_language_hint: 'Applies right away to this browser; each device keeps its own choice.',
   enf_install_summary: 'How to install or remove the front door',
   enf_proxied_last_day: 'Streams edited in the last day: {count}',
   settings_discard: 'Discard',
@@ -123,9 +121,6 @@ export const en = {
   settings_seek_before_hint: 'Start skipping this long before a segment begins, to cover polling delay.',
   settings_seek_after: 'Seek after',
   settings_seek_after_hint: 'Land this long after a segment ends.',
-  lang_toggle_label: 'Language',
-  lang_english: 'English',
-  lang_arabic: 'العربية',
 
   // Common
   common_loading: 'Loading…',

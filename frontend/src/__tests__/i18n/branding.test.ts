@@ -1,13 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { en } from '../../i18n/en'
-import { ar } from '../../i18n/ar'
 
 describe('user-facing branding', () => {
-  it('has no Hayaa wording in English or Arabic values', () => {
-    for (const dict of [en, ar]) {
-      for (const [key, value] of Object.entries(dict)) {
-        expect(String(value)).not.toMatch(/hayaa|حياء/i)
-      }
+  it('has no Hayaa wording in English values', () => {
+    for (const value of Object.values(en)) {
+      expect(String(value)).not.toMatch(/hayaa|حياء/i)
     }
   })
 
@@ -20,8 +17,4 @@ describe('user-facing branding', () => {
     expect(en.settings_sec_hayaa_sync).toBe('Community Sync')
   })
 
-  it('keeps the Arabic dictionary assignable to the English schema', () => {
-    const typed: typeof en = ar
-    expect(typed.brand_name).toBe('Cleanplex')
-  })
 })

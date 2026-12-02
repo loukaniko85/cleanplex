@@ -286,24 +286,6 @@ describe('Scan ratings checklist (#219)', () => {
   })
 })
 
-describe('Language section (#232)', () => {
-  afterEach(() => { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr' })
-
-  it('switches the UI to Arabic and right-to-left from Settings', async () => {
-    render(
-      <MemoryRouter>
-        <I18nProvider>
-          <Settings />
-        </I18nProvider>
-      </MemoryRouter>,
-    )
-    fireEvent.click(await screen.findByRole('button', { name: 'العربية' }))
-    expect(document.documentElement.dir).toBe('rtl')
-    expect(document.documentElement.lang).toBe('ar')
-    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'false')
-  })
-})
-
 describe('Settings redesign (#236)', () => {
   it('opens the section that now holds an old section id', async () => {
     render(<MemoryRouter initialEntries={['/settings?section=siglip']}><Settings /></MemoryRouter>)

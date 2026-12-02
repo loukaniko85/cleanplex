@@ -174,7 +174,7 @@ function LabelThresholds({ detector, labels, value, globalValue, disabled, onCha
 }
 
 export default function SettingsPage() {
-  const { t, formatNumber, lang, setLang } = useT()
+  const { t, formatNumber } = useT()
   const [form, setForm] = useState<Settings>(DEFAULT)
   // What the server last confirmed; the Save bar shows while form differs from it.
   const [savedForm, setSavedForm] = useState<Settings>(DEFAULT)
@@ -408,21 +408,6 @@ export default function SettingsPage() {
                     )}
                   </div>
                   <p className="text-xs text-muted">{t('settings_test_connection_hint')}</p>
-                </div>
-              </Card>
-              <Card title={t('settings_sec_language')} desc={t('settings_language_hint')}>
-                <div role="group" aria-label={t('lang_toggle_label')} className="inline-flex p-0.5 gap-0.5 rounded-lg bg-black/25 border border-hayaa-border">
-                  {(['en', 'ar'] as const).map(code => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setLang(code)}
-                      aria-pressed={lang === code}
-                      className={`py-1.5 px-4 rounded-md text-sm font-medium transition-colors ${lang === code ? 'bg-hayaa-gold text-black' : 'text-gray-400 hover:text-gray-100'}`}
-                    >
-                      {code === 'en' ? t('lang_english') : t('lang_arabic')}
-                    </button>
-                  ))}
                 </div>
               </Card>
             </>
