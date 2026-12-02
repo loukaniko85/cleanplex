@@ -78,7 +78,8 @@ async def get_sync():
 async def post_sync(force: bool = False):
     """Start one manual sync in the background; poll GET /api/hayaa/sync for the outcome.
     `?force=true` sends and pulls every title, not only what changed."""
-    if not hayaa.is_linked():
+    public_read = (await db.get_setting("hayaa_public_read", "1")) == "1"
+    if not hayaa.is_linked() and not public_read:
         raise HTTPException(409, "Sign in to Hayaa first")
     if hayaa_sync.running():
         raise HTTPException(409, "A sync is already running")

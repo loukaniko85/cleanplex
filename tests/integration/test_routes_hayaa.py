@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from cleanplex import database as db
 from cleanplex import hayaa
 
 pytestmark = pytest.mark.usefixtures("setup_db")
@@ -58,7 +59,8 @@ async def test_sync_settings_save_and_validate(http_client):
     assert (await http_client.put("/api/hayaa/sync", json={"interval_h": 0})).status_code == 422
 
 
-async def test_manual_sync_needs_a_link(http_client):
+async def test_manual_sync_needs_a_link_when_public_read_is_off(http_client):
+    await db.set_setting("hayaa_public_read", "0")
     assert (await http_client.post("/api/hayaa/sync")).status_code == 409
 
 
@@ -68,3 +70,13 @@ async def test_review_lists_are_empty_and_unknown_claim_is_404(http_client):
     resp = await http_client.post("/api/hayaa/review", json={"title_key": "c" * 64, "claim_id": "x1", "keep": True})
     assert resp.status_code == 404
     assert (await http_client.post("/api/hayaa/review", json={"title_key": "bad", "claim_id": "x", "keep": True})).status_code == 422
+
+
+async def test_manual_sync_allowed_in_public_read_without_link(http_client):
+    from unittest.mock import AsyncMock, patch
+
+    with patch("cleanplex.hayaa.is_linked", return_value=False), patch(
+        "cleanplex.hayaa_sync.start_manual_sync", new=AsyncMock(return_value={"running": True})
+    ):
+        resp = await http_client.post("/api/hayaa/sync")
+    assert resp.status_code == 200
