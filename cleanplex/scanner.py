@@ -22,6 +22,7 @@ from .frame_extractor import extract_frames_batch, extract_frames_window, get_du
 from . import events, plex_summary, segment_files, siglip_detector, verifier
 from .segment_refine import REFINE_MAX_FRAMES, dense_hits  # noqa: F401 (REFINE_MAX_FRAMES is re-exported)
 from .logger import get_logger
+from .paths import data_path
 from . import database as db
 from .importers._common import severity_for_labels
 from . import ort_runtime
@@ -38,8 +39,8 @@ _thread_local = threading.local()
 # per-thread detector instances (NudeNet is not thread-safe to share).
 _model_download_lock = asyncio.Lock()
 
-THUMBNAILS_DIR: Path = Path.home() / ".cleanplex" / "thumbnails"
-MODELS_DIR: Path = Path.home() / ".cleanplex" / "models"
+THUMBNAILS_DIR: Path = data_path("thumbnails")
+MODELS_DIR: Path = data_path("models")
 # Minimum gap between scan_progress events per scan; the UI bar needs no finer.
 PROGRESS_EVENT_INTERVAL_S = 2.0
 # Revision of what a scan produces. Bump it when a change means existing results are worth

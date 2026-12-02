@@ -12,6 +12,7 @@ import uvicorn
 
 from . import ort_runtime
 from .logger import setup_logging, get_logger
+from .paths import data_dir
 from . import database as db
 from .config import Config
 import cleanplex.plex_client as plex_mod
@@ -33,7 +34,7 @@ from .bg_jobs import recover_stale_jobs
 from . import videoskip
 from .videoskip_queue import run_queue as videoskip_queue_loop
 
-DATA_DIR = Path(os.environ.get("CLEANPLEX_DATA", Path.home() / ".cleanplex"))
+DATA_DIR = data_dir()
 logger = get_logger(__name__)
 
 # Seconds uvicorn waits for open connections before dropping them. The SSE stream

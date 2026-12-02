@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .logger import get_logger
+from .paths import data_dir
 
 logger = get_logger(__name__)
 
@@ -328,9 +329,9 @@ def main() -> None:
     """
     import sys
 
-    data_dir = Path(sys.argv[1] if len(sys.argv) > 1 else Path.home() / ".cleanplex")
+    data_dir_path = Path(sys.argv[1]) if len(sys.argv) > 1 else data_dir()
     try:
-        print(write_frontdoor(data_dir))
+        print(write_frontdoor(data_dir_path))
     except FileNotFoundError as exc:
         raise SystemExit(str(exc))
 

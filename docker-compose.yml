@@ -32,7 +32,7 @@ services:
       - "127.0.0.1:7979:7979"   # web UI stays local; publish only if you add auth
 
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.4.4
+    image: ghcr.io/loukaniko85/cleanplex:0.4.5
     restart: unless-stopped
     network_mode: service:plex
     depends_on: [plex]
