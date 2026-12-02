@@ -57,6 +57,10 @@ async def get_connection():
         # NORMAL is safe in WAL mode (a crash can lose the last commit, never corrupt
         # the file) and avoids an fsync per commit.
         await conn.execute("PRAGMA synchronous=NORMAL")
+        # Complex coverage/report queries create temp b-trees. Keep them in
+        # memory: a read-only container root or an unwritable /tmp would
+        # otherwise turn a read into SQLITE_IOERR "disk I/O error".
+        await conn.execute("PRAGMA temp_store=MEMORY")
         yield conn
 
 
@@ -526,6 +530,7 @@ DEFAULT_SETTINGS = {
     "siglip_label_thresholds": "{}",
     "ignore_credits": "1",
     "inference_threads": "0",
+    "inference_device": "auto",
     "skip_buffer_ms": "3000",
     # Segment bounds are widened by these before matching, so a skip lands ahead of
     # the flagged content and does not re-trigger on the tail. Seeded from

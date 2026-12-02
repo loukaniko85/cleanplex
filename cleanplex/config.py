@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import time
 
@@ -40,6 +41,8 @@ class Config:
     ignore_credits: bool = True
     # onnxruntime threads per session; 0 derives it from scan_workers (#123).
     inference_threads: int = 0
+    # auto/cpu/cuda; GPU is used only when onnxruntime exposes CUDAExecutionProvider.
+    inference_device: str = "auto"
     # ffmpeg -hwaccel auto for scans; falls back to software per file (#107).
     hw_decode: bool = True
     scan_ratings: list[str] = field(default_factory=list)  # empty = scan all ratings
@@ -117,6 +120,8 @@ class Config:
             verifier_loss_pct=int(s.get("verifier_loss_pct", "0")),
             ignore_credits=s.get("ignore_credits", "1") == "1",
             inference_threads=max(0, int(s.get("inference_threads", "0"))),
+            inference_device=(os.environ.get("CLEANPLEX_INFERENCE_DEVICE")
+                              or s.get("inference_device", "auto")).strip().lower(),
             hw_decode=s.get("hw_decode", "1") == "1",
             scan_ratings=_labels(s.get("scan_ratings", "[]")),
             scan_labels=_labels(s.get("scan_labels", "[]")),

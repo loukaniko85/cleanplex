@@ -204,7 +204,7 @@ def _session(name: str):
         sessions[name] = ort.InferenceSession(
             str(SIGLIP_DIR / name),
             sess_options=ort_runtime.session_options(),
-            providers=["CPUExecutionProvider"],
+            providers=ort_runtime.providers(),
         )
     return sessions[name]
 

@@ -1262,8 +1262,12 @@ async def scanner_loop(get_config_fn) -> None:
         config = await get_config_fn()
         worker_count = max(1, int(getattr(config, "scan_workers", 2)))
         _worker_pool_size = worker_count
-        threads = ort_runtime.configure(worker_count, int(getattr(config, "inference_threads", 0)))
-        logger.info("Inference sessions capped at %d thread(s) each", threads)
+        threads = ort_runtime.configure(
+            worker_count, int(getattr(config, "inference_threads", 0)),
+            device=getattr(config, "inference_device", "auto"),
+        )
+        logger.info("Inference sessions capped at %d thread(s) each (provider: %s)",
+                    threads, ort_runtime.active_provider())
         _restart_requested = False
         logger.info("Starting scanner pool with %d worker(s)", worker_count)
         _replace_inference_pool(worker_count)

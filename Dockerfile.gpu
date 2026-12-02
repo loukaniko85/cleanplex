@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+# Cleanplex GPU image (amd64 only): same app as Dockerfile, with CUDA onnxruntime.
+# Use with the NVIDIA Container Toolkit and docker/compose.gpu.yml.
+
+FROM node:22-slim AS frontend
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-venv python3-pip \
+      ffmpeg nginx libnginx-mod-stream nftables tini curl \
+      libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+WORKDIR /app
+COPY pyproject.toml LICENSE ./
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/deps.txt \
+    && pip install --no-cache-dir -r /tmp/deps.txt
+# nudenet pulls CPU onnxruntime; replace it with the CUDA build. Both provide
+# the same module, so only one may be installed.
+RUN pip uninstall -y onnxruntime onnxruntime-gpu \
+    && pip install --no-cache-dir "onnxruntime-gpu>=1.20"
+
+COPY cleanplex ./cleanplex
+COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
+RUN pip install --no-cache-dir --no-deps .
+COPY docker/entrypoint.sh /entrypoint.sh
+
+ENV CLEANPLEX_DATA=/data \
+    CLEANPLEX_HOST=0.0.0.0 \
+    CLEANPLEX_PROXY_HOST=127.0.0.1 \
+    CLEANPLEX_INFERENCE_DEVICE=auto \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+VOLUME /data
+EXPOSE 7979 32480
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+  CMD curl -fsS http://127.0.0.1:7979/api/health >/dev/null || exit 1
+ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]

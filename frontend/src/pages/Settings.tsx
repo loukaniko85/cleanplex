@@ -45,6 +45,7 @@ interface Settings {
   label_thresholds: string
   siglip_label_thresholds: string
   hw_decode: string
+  inference_device: string
   hover_previews_enabled: string
   hover_when_idle: string
   hover_window_start: string
@@ -102,6 +103,7 @@ const DEFAULT: Settings = {
   label_thresholds: '{}',
   siglip_label_thresholds: '{}',
   hw_decode: '1',
+  inference_device: 'auto',
   hover_previews_enabled: '1',
   hover_when_idle: '1',
   hover_window_start: '00:00',
@@ -561,6 +563,13 @@ export default function SettingsPage() {
                     <input type="number" min="1" max="12" step="1" value={form.scan_workers} onChange={set('scan_workers')} className={numCls} />
                   </Field>
                   {checkbox('hw_decode', t('settings_hw_decode'), t('settings_hw_decode_hint'))}
+                  <Field label={t('settings_inference_device')} hint={t('settings_inference_device_hint')}>
+                    <select value={form.inference_device} onChange={set('inference_device')} className={inputCls + ' max-w-sm'}>
+                      <option value="auto">{t('settings_inference_auto')}</option>
+                      <option value="cpu">CPU</option>
+                      <option value="cuda">CUDA</option>
+                    </select>
+                  </Field>
                 </div>
               </Card>
 

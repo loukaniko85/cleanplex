@@ -1,0 +1,16 @@
+# Optional GPU overlay. Use on top of docker-compose.yml or
+# docker/compose.existing-plex.yml:
+#   docker compose -f docker-compose.yml -f docker/compose.gpu.yml up -d
+# Requires the NVIDIA Container Toolkit on the host.
+services:
+  cleanplex:
+    image: ghcr.io/loukaniko85/cleanplex:gpu-latest
+    environment:
+      CLEANPLEX_INFERENCE_DEVICE: auto
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

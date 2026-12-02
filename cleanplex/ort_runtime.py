@@ -10,6 +10,10 @@ logger = get_logger(__name__)
 
 # Set by configure() when the scanner pool starts; 0 means "not configured yet".
 _intra_op_threads = 0
+# Resolved once per scanner-pool start. The CPU provider is always last so a
+# GPU that cannot create a session for a model still lets that model run.
+_providers: tuple[str, ...] = ("CPUExecutionProvider",)
+_active_provider = "cpu"
 
 
 def auto_threads(workers: int) -> int:
@@ -17,16 +21,44 @@ def auto_threads(workers: int) -> int:
     return max(1, (os.cpu_count() or 4) // (max(1, workers) + 1))
 
 
-def configure(workers: int, threads: int = 0) -> int:
-    """Set the per-session thread cap (threads=0: derive from workers); return it.
+def configure(workers: int, threads: int = 0, device: str | None = None) -> int:
+    """Set the thread cap and resolve the inference provider.
 
-    onnxruntime defaults to one thread per core in *every* session, so N workers
-    run N x cores threads and starve everything else on the host (#123). Sessions
-    already built keep their old cap; the scanner pool restart rebuilds them.
+    threads=0 derives the cap from workers. device is auto/cpu/cuda; auto picks
+    CUDA only when onnxruntime exposes it, and any unavailable request falls back
+    to CPU so a scan never fails because the GPU is missing.
     """
-    global _intra_op_threads
+    global _intra_op_threads, _providers, _active_provider
     _intra_op_threads = threads if threads > 0 else auto_threads(workers)
+    requested = (device or os.environ.get("CLEANPLEX_INFERENCE_DEVICE", "auto")).strip().lower()
+    if requested not in ("auto", "cpu", "cuda"):
+        logger.warning("Unknown inference device %r; using auto", requested)
+        requested = "auto"
+    try:
+        import onnxruntime as ort
+        available = set(ort.get_available_providers())
+    except Exception as exc:  # noqa: BLE001 - CPU is a valid fallback
+        logger.warning("Could not query onnxruntime providers: %s", exc)
+        available = set()
+    if requested in ("auto", "cuda") and "CUDAExecutionProvider" in available:
+        _providers = ("CUDAExecutionProvider", "CPUExecutionProvider")
+        _active_provider = "cuda"
+    else:
+        _providers = ("CPUExecutionProvider",)
+        _active_provider = "cpu"
+        if requested == "cuda":
+            logger.warning("CUDA requested but onnxruntime has no CUDA provider; using CPU")
     return _intra_op_threads
+
+
+def providers() -> list[str]:
+    """Providers to pass to InferenceSession, GPU first when selected."""
+    return list(_providers)
+
+
+def active_provider() -> str:
+    """The provider actually selected for the current scanner pool."""
+    return _active_provider
 
 
 def intra_op_threads() -> int:
@@ -80,7 +112,9 @@ def limit_nudenet_threads(detector, model_path: str = "") -> None:
             import nudenet
 
             model_path = os.path.join(os.path.dirname(nudenet.__file__), "320n.onnx")
-        detector.onnx_session = ort.InferenceSession(model_path, sess_options=session_options())
+        detector.onnx_session = ort.InferenceSession(
+            model_path, sess_options=session_options(), providers=providers()
+        )
     except Exception as exc:
         # The uncapped session NudeDetector built still works; only CPU use suffers.
         logger.warning("Could not cap NudeNet threads: %s", exc)

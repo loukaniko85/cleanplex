@@ -49,6 +49,7 @@ class SettingsPayload(BaseModel):
     # 0 (off) or 100-5000 ms; finer is slower on every flagged segment.
     refine_step_ms: str | None = Field(None, pattern=r"^(0|[1-9]\d{2}|[1-4]\d{3}|5000)$")
     inference_threads: str | None = Field(None, pattern=r"^([0-9]|[1-5][0-9]|6[0-4])$")
+    inference_device: Literal["auto", "cpu", "cuda"] | None = None
     # JSON {LABEL: 0..1}; a label left out inherits the global threshold.
     label_thresholds: str | None = None
     siglip_label_thresholds: str | None = None
