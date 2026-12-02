@@ -530,6 +530,7 @@ DEFAULT_SETTINGS = {
     "siglip_label_thresholds": "{}",
     "ignore_credits": "1",
     "inference_threads": "0",
+    "ffmpeg_threads": "0",
     "inference_device": "auto",
     "skip_buffer_ms": "3000",
     # Segment bounds are widened by these before matching, so a skip lands ahead of

@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Film, Sparkles, BarChart2, Settings, ShieldQuestion } from 'lucide-react'
+import { LayoutDashboard, Film, Sparkles, BarChart2, Settings, ShieldQuestion, Activity } from 'lucide-react'
 import { Toaster } from './Toast'
 import { useT } from '../i18n'
 import HayaaBanner from './HayaaBanner'
@@ -13,6 +13,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { to: '/browse', icon: Film, label: t('nav_browse') },
     { to: '/videoskip', icon: Sparkles, label: 'VideoSkip' },
     { to: '/coverage', icon: ShieldQuestion, label: 'Coverage' },
+    { to: '/system', icon: Activity, label: 'System' },
     { to: '/analytics', icon: BarChart2, label: t('nav_analytics') },
     { to: '/settings', icon: Settings, label: t('nav_settings') },
   ]

@@ -319,6 +319,8 @@ export const en = {
   settings_scan_workers_hint: 'How many titles can be scanned in parallel. Higher values use more CPU, disk, and memory.',
   settings_hw_decode: 'Hardware video decoding',
   settings_inference_device: 'AI inference device',
+  settings_ffmpeg_threads: 'ffmpeg threads per scan',
+  settings_ffmpeg_threads_hint: '0 leaves ffmpeg at its default. Set 2–4 when several workers drive CPU high.',
   settings_inference_device_hint: 'Auto uses CUDA when the GPU image exposes it, otherwise CPU.',
   settings_inference_auto: 'Auto (GPU if available)',
   settings_hw_decode_hint: "ffmpeg video decoding only, not AI inference (much faster on 4K HEVC when a GPU decoder is passed through). Files it cannot handle are decoded in software automatically.",

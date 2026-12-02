@@ -13,7 +13,7 @@ from ... import events
 from ... import importers
 from ... import plex_summary
 from ... import segment_files
-from ...importers._common import ParseError
+from ...importers._common import ALL_SEVERITIES, CATEGORIES, ParseError
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/segments", tags=["import"])
@@ -26,6 +26,16 @@ DURATION_TOLERANCE_MS = 5000
 
 # Uploaded skip files are small text documents; anything larger is not one.
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
+class AddSegmentPayload(BaseModel):
+    plex_guid: str
+    start_ms: int
+    end_ms: int
+    category: str = "nudity"
+    severity: str = "high"
+    action: str = "skip"
+    version_id: int | None = None
 
 
 class PastePayload(BaseModel):
@@ -116,6 +126,34 @@ async def import_skip_file(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return await _store(plex_guid, segments, module.SOURCE, replace, version_id=version_id)
+
+
+@router.post("/add")
+async def add_segment(payload: AddSegmentPayload):
+    """Add one manual segment from a start/end pair."""
+    if not 0 <= payload.start_ms < payload.end_ms:
+        raise HTTPException(status_code=422, detail="start_ms must be before end_ms")
+    if payload.category not in CATEGORIES:
+        raise HTTPException(status_code=422, detail=f"Unknown category: {payload.category}")
+    if payload.severity not in ALL_SEVERITIES:
+        raise HTTPException(status_code=422, detail=f"Unknown severity: {payload.severity}")
+    if payload.action not in ("skip", "mute"):
+        raise HTTPException(status_code=422, detail="action must be skip or mute")
+    return await _store(
+        payload.plex_guid,
+        [{
+            "start_ms": payload.start_ms,
+            "end_ms": payload.end_ms,
+            "category": payload.category,
+            "severity": payload.severity,
+            "action": payload.action,
+            "channel": "both",
+            "labels": "manual",
+        }],
+        "manual",
+        False,
+        version_id=payload.version_id,
+    )
 
 
 @router.post("/import/paste")

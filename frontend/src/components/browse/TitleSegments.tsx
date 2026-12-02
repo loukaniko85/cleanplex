@@ -30,6 +30,10 @@ export default function TitleSegments({
   const [failed, setFailed] = useState(false)
   const [previewSeg, setPreviewSeg] = useState<Segment | null>(null)
   const [showImport, setShowImport] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [addBusy, setAddBusy] = useState(false)
+  const [addError, setAddError] = useState('')
+  const [manual, setManual] = useState({ start: '00:00:00', end: '00:00:10', category: 'nudity', action: 'skip' })
   const versions = title.versions ?? []
   const multi = versions.length > 1
   const [localVersionId, setLocalVersionId] = useState<number>(() => versions[0]?.id ?? 0)
@@ -118,7 +122,10 @@ export default function TitleSegments({
       {visibleSegs?.map(seg => (
         <SegmentRow key={seg.id} seg={seg} onPreview={setPreviewSeg} onChange={patch} onDeleted={drop} />
       ))}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => setShowAdd(v => !v)} aria-expanded={showAdd} className="btn-outline text-xs py-1 px-2">
+          Add segment
+        </button>
         <button
           type="button"
           onClick={() => setShowImport(v => !v)}
@@ -128,6 +135,48 @@ export default function TitleSegments({
           {showImport ? t('segs_close_import') : t('segs_import_files')}
         </button>
       </div>
+      {showAdd && (
+        <form
+          className="flex flex-wrap items-end gap-2 rounded-lg border border-hayaa-border bg-hayaa-card/60 p-3 text-xs"
+          onSubmit={async e => {
+            e.preventDefault()
+            const parse = (value: string) => {
+              const parts = value.split(':').map(Number)
+              if (parts.some(Number.isNaN)) return -1
+              return parts.reduce((acc, part) => acc * 60 + part, 0) * 1000
+            }
+            const start = parse(manual.start)
+            const end = parse(manual.end)
+            if (start < 0 || end <= start) { setAddError('Use HH:MM:SS and an end after the start.'); return }
+            setAddBusy(true); setAddError('')
+            try {
+              await api.post('/api/segments/add', {
+                plex_guid: title.plex_guid, start_ms: start, end_ms: end,
+                category: manual.category, severity: 'high', action: manual.action,
+                ...(multi ? { version_id: activeVersionId } : {}),
+              })
+              setShowAdd(false); onChanged(title)
+            } catch (err) {
+              setAddError(err instanceof Error ? err.message : 'Could not add the segment.')
+            } finally { setAddBusy(false) }
+          }}
+        >
+          <label>Start <input value={manual.start} onChange={e => setManual(m => ({ ...m, start: e.target.value }))} className="mt-1 block w-24 rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200" /></label>
+          <label>End <input value={manual.end} onChange={e => setManual(m => ({ ...m, end: e.target.value }))} className="mt-1 block w-24 rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200" /></label>
+          <label>Category
+            <select value={manual.category} onChange={e => setManual(m => ({ ...m, category: e.target.value }))} className="mt-1 block rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200">
+              {['nudity','sex','violence','language','drugs','fear','discrimination','commercial','dispensable','other'].map(c => <option key={c} value={c}>{t(`cat_label_${c}` as never)}</option>)}
+            </select>
+          </label>
+          <label>Action
+            <select value={manual.action} onChange={e => setManual(m => ({ ...m, action: e.target.value }))} className="mt-1 block rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200">
+              <option value="skip">Skip</option><option value="mute">Mute</option>
+            </select>
+          </label>
+          <button type="submit" disabled={addBusy} className="btn-primary text-xs py-1 px-2">{addBusy ? 'Adding…' : 'Add'}</button>
+          {addError && <span className="text-red-400">{addError}</span>}
+        </form>
+      )}
       {showImport && (
         <SkipFileImport
           plexGuid={title.plex_guid}

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import httpx
 import cleanplex.plex_client as plex_mod
 
-from .frame_extractor import extract_frames_batch, extract_frames_window, get_duration_ms
+from .frame_extractor import extract_frames_batch, extract_frames_window, get_duration_ms, set_ffmpeg_threads
 from . import events, plex_summary, segment_files, siglip_detector, verifier
 from .segment_refine import REFINE_MAX_FRAMES, dense_hits  # noqa: F401 (REFINE_MAX_FRAMES is re-exported)
 from .logger import get_logger
@@ -1263,6 +1263,7 @@ async def scanner_loop(get_config_fn) -> None:
         config = await get_config_fn()
         worker_count = max(1, int(getattr(config, "scan_workers", 2)))
         _worker_pool_size = worker_count
+        set_ffmpeg_threads(int(getattr(config, "ffmpeg_threads", 0)))
         threads = ort_runtime.configure(
             worker_count, int(getattr(config, "inference_threads", 0)),
             device=getattr(config, "inference_device", "auto"),

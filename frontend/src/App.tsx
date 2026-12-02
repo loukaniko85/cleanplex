@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard'
 import Browse from './pages/Browse'
 import VideoSkip from './pages/VideoSkip'
 import Coverage from './pages/Coverage'
+import System from './pages/System'
 import Analytics from './pages/Analytics'
 import UsersPage from './pages/Users'
 import SettingsPage from './pages/Settings'
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/browse" element={<Browse />} />
           <Route path="/videoskip" element={<VideoSkip />} />
           <Route path="/coverage" element={<Coverage />} />
+          <Route path="/system" element={<System />} />
           {/* The three pages Browse replaced (#207): old links and bookmarks land on the matching view. */}
           <Route path="/library" element={<Navigate to="/browse" replace />} />
           <Route path="/segments" element={<Navigate to="/browse?view=segments" replace />} />

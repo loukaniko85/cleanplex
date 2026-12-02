@@ -10,13 +10,15 @@ A home server service that watches your Plex streams and, for the accounts you c
 
 ## What this fork adds
 
-Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.4.9** and adds:
+Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.5.0** and adds:
 
 - **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue index is mirrored locally and refreshed every 24 hours; matching prefers IMDb/TMDB IDs, then title + year or show + season/episode. See [Importing Skip Files](#importing-skip-files).
 - **SkipDB and WhenJumpScare.** SkipDB's open daily dump adds intro/recap/outro/preview timings. WhenJumpScare fear markers are fetched on demand and cached per film for seven days, never bulk-copied.
 - **Coverage command center.** A `/coverage` page shows every title's state (local, imported, community, available or missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
 - **Watched import folder.** Point `import_watch_dir` at a folder of `.skp`/`.edl`/`.mcf`/`.txt` files; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
 - **Priority scanning.** The queue runs currently watched and recently watched titles first, then recently added ones; *Prioritise selected* on Coverage makes a manual choice win.
+- **System status page.** GPU provider/CUDA status, scan queue, disk space and per-cache sizes, with safe clearing of thumbnails/posters/previews/hover/feedback (models are protected).
+- **Manual segment add.** Add a start/end range, category and skip/mute action directly from a title’s expanded row, alongside paste/upload import.
 - **Community reads without an account.** Accepted Hayaa claims are pulled anonymously every six hours; signing in is only for contributing scans, votes and verification.
 - **Optional GPU inference.** The `-gpu` image uses CUDA for NudeNet and SigLIP when available, with automatic CPU fallback. The normal image stays CPU-only.
 - **Per-user filtering profiles.** Pick Adults (the default), Teens, Kids or Custom on each user's row; choosing a preset enables filtering and applies its levels. See [Users](#users-under-settings).
@@ -81,7 +83,7 @@ The web UI has no login and listens on `http://localhost:7979` by default; expos
 
 ### Docker (NAS, Unraid, Synology, QNAP, TrueNAS, any Docker host)
 
-The image `ghcr.io/loukaniko85/cleanplex:0.4.9` (also tagged `:0.4`, `:cpu-latest` and `:latest`) needs no manual setup. It ships nginx **1.30.8 from the official nginx.org stable repository**, pinned in the Dockerfile, instead of the older distro nginx. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
+The image `ghcr.io/loukaniko85/cleanplex:0.5.0` (also tagged `:0.4`, `:cpu-latest` and `:latest`) needs no manual setup. It ships nginx **1.30.8 from the official nginx.org stable repository**, pinned in the Dockerfile, instead of the older distro nginx. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
 
 **New setup (Plex and Cleanplex together):** set `MEDIA_PATH` (and optionally `PLEX_CONFIG`, `PUID`, `PGID`, `TZ`) in a `.env` file and run `docker compose up -d` with [docker-compose.yml](docker-compose.yml). Claim the server at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. Cleanplex joins Plex's network, and the host's port 32400 goes to the front door, so every client passes it.
 
@@ -89,7 +91,7 @@ The image `ghcr.io/loukaniko85/cleanplex:0.4.9` (also tagged `:0.4`, `:cpu-lates
 
 **Plex uses host networking:** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables rule on the host for the lifetime of the container and needs a kernel with nftables (many Synology models do not have it; use the existing-plex file there).
 
-**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.4.9` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
+**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.5.0` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
 
 **Home Assistant:** upstream's [ha-cleanplex](https://github.com/nazmolla/ha-cleanplex) integration (HACS custom repository) works with this fork too — it only polls the web API. It shows scan queue, progress, streams and front door state, and can pause scanning.
 
@@ -414,6 +416,12 @@ A user with no saved profile follows the Adults levels: nudity and sex at 3, vio
 - **Prioritise selected** — put chosen titles ahead of the automatic queue order
 - **Watched import status** — configured folder, imported count and errors
 
+#### System
+- **Inference** — active provider (`cuda` or `cpu`), provider order and CUDA visibility
+- **Queue** — queued and scanning counts
+- **Data disk** — used/free space for the data directory
+- **Caches** — models, thumbnails, posters, previews, hover previews and feedback frames, with per-cache clearing; model files cannot be cleared from here
+
 #### Settings
 - **Plex Connection** — Server URL and token, with a connection test
 - **Users** — Per-account filtering and category levels (above)
@@ -423,6 +431,7 @@ A user with no saved profile follows the Adults levels: nudity and sex at 3, vio
 - **SigLIP Fallback** — Enable it, threshold, per-label thresholds, consecutive frames, end-credits handling, the false-positive verifier
 - **Segments** — Merge gap, refinement step (with how many older segments still wait for refinement), minimum hits
 - **Coverage & import** — watched-folder directory, mirror status and priority controls
+- **Detection & Performance** — scanner workers, ffmpeg threads per scan, hardware decoding, AI inference device
 - **Community Sync** — Share segments with other Cleanplex servers (below)
 - Profanity wordlist and log level are stored as settings (`profanity_wordlist`, `log_level`)
 

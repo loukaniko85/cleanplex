@@ -46,6 +46,7 @@ interface Settings {
   siglip_label_thresholds: string
   hw_decode: string
   inference_device: string
+  ffmpeg_threads: string
   hover_previews_enabled: string
   hover_when_idle: string
   hover_window_start: string
@@ -104,6 +105,7 @@ const DEFAULT: Settings = {
   siglip_label_thresholds: '{}',
   hw_decode: '1',
   inference_device: 'auto',
+  ffmpeg_threads: '0',
   hover_previews_enabled: '1',
   hover_when_idle: '1',
   hover_window_start: '00:00',
@@ -548,6 +550,9 @@ export default function SettingsPage() {
                     <input type="number" min="1" max="12" step="1" value={form.scan_workers} onChange={set('scan_workers')} className={numCls} />
                   </Field>
                   {checkbox('hw_decode', t('settings_hw_decode'), t('settings_hw_decode_hint'))}
+                  <Field label={t('settings_ffmpeg_threads')} hint={t('settings_ffmpeg_threads_hint')}>
+                    <input type="number" min="0" max="64" step="1" value={form.ffmpeg_threads} onChange={set('ffmpeg_threads')} className={numCls} />
+                  </Field>
                   <Field label={t('settings_inference_device')} hint={t('settings_inference_device_hint')}>
                     <select value={form.inference_device} onChange={set('inference_device')} className={inputCls + ' max-w-sm'}>
                       <option value="auto">{t('settings_inference_auto')}</option>

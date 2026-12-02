@@ -16,6 +16,9 @@ from .logger import get_logger
 logger = get_logger(__name__)
 
 _FFMPEG_BIN: str = "ffmpeg"
+# 0 leaves ffmpeg's default (one thread per core); a positive value caps each
+# decode/encode process, which matters when several scan workers run at once.
+_FFMPEG_THREADS = 0
 
 # Known locations where media servers bundle ffmpeg/ffprobe
 _FFMPEG_SEARCH_PATHS = [
@@ -28,6 +31,16 @@ _FFPROBE_SEARCH_PATHS = [
     r"C:\Program Files\Jellyfin\Server\ffprobe.exe",
     r"C:\Bazarr\bin\Windows\amd64\ffmpeg\ffprobe.exe",
 ]
+
+
+def set_ffmpeg_threads(threads: int) -> None:
+    """Cap threads per ffmpeg process; 0 restores the ffmpeg default."""
+    global _FFMPEG_THREADS
+    _FFMPEG_THREADS = max(0, int(threads or 0))
+
+
+def _thread_args() -> list[str]:
+    return ["-threads", str(_FFMPEG_THREADS)] if _FFMPEG_THREADS > 0 else []
 
 
 def _find_bin(name: str, search_paths: list[str]) -> str:
@@ -60,6 +73,7 @@ def _clip_cmd(file_path: str, start_ms: int, duration_ms: int, out_path: str, ha
               else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"])
     return [
         _FFMPEG_BIN, "-loglevel", "error", "-y",
+        *_thread_args(),
         *decode,
         "-ss", f"{max(start_ms, 0) / 1000.0:.3f}",
         "-i", file_path,
@@ -333,6 +347,7 @@ async def _frame_stream(
     cmd = [
         _FFMPEG_BIN,
         "-loglevel", "error",
+        *_thread_args(),
         *(["-hwaccel", "auto"] if hardware else []),
         *(["-ss", f"{start_ms / 1000:.3f}"] if start_ms else []),
         "-i", file_path,
