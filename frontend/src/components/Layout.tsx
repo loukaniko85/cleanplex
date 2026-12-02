@@ -50,7 +50,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="p-3 border-t border-hayaa-border">
-          <div className="px-1 text-xs text-muted">v0.2.6</div>
+          <div className="px-1 text-xs text-muted">v{__APP_VERSION__}</div>
         </div>
       </aside>
 
