@@ -7,32 +7,32 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+
+concurrency:
+  group: nginx-update
+  cancel-in-progress: true
 
 jobs:
-  check:
+  update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Check nginx.org stable packages
         run: python3 scripts/update_nginx_stable.py
-      - name: Open a PR when the pin moved
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: chore/nginx-stable-update
-          delete-branch: true
-          add-paths: |
-            Dockerfile
-            Dockerfile.gpu
-          commit-message: "chore: update pinned nginx stable"
-          title: "chore: update pinned nginx stable"
-          body: |
-            Updates `ARG NGINX_VERSION` in both Dockerfiles to the newest
-            **stable** package published by nginx.org.
-
-            - Debian package source: `nginx.org/packages/debian` (stable, not mainline)
-            - Ubuntu package source: `nginx.org/packages/ubuntu` (stable, not mainline)
-            - CI rebuilds the CPU and GPU images and runs Trivy.
-
-            Merge only after the Docker smoke test and security scan pass.
+      - name: Commit and push when the pin moved
+        id: commit
+        run: |
+          if git diff --quiet -- Dockerfile Dockerfile.gpu; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=$(awk -F= '/^ARG NGINX_VERSION=/{print $2; exit}' Dockerfile)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Dockerfile Dockerfile.gpu
+          git commit -m "chore: update pinned nginx stable to ${VERSION}"
+          git pull --rebase origin main
+          git push origin main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
