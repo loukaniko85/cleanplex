@@ -3,6 +3,7 @@ import { api } from '../../api/client'
 import Modal from '../Modal'
 import SegmentPlayer from '../SegmentPlayer'
 import SegmentRow from './SegmentRow'
+import SkipFileImport from '../SkipFileImport'
 import { MediaVersion, Segment, Title, msToTimecode, versionLabel } from './model'
 import { useT } from '../../i18n'
 
@@ -28,6 +29,7 @@ export default function TitleSegments({
   const [segs, setSegs] = useState<Segment[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [previewSeg, setPreviewSeg] = useState<Segment | null>(null)
+  const [showImport, setShowImport] = useState(false)
   const versions = title.versions ?? []
   const multi = versions.length > 1
   const [localVersionId, setLocalVersionId] = useState<number>(() => versions[0]?.id ?? 0)
@@ -116,6 +118,23 @@ export default function TitleSegments({
       {visibleSegs?.map(seg => (
         <SegmentRow key={seg.id} seg={seg} onPreview={setPreviewSeg} onChange={patch} onDeleted={drop} />
       ))}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowImport(v => !v)}
+          aria-expanded={showImport}
+          className="btn-outline text-xs py-1 px-2"
+        >
+          {showImport ? t('segs_close_import') : t('segs_import_files')}
+        </button>
+      </div>
+      {showImport && (
+        <SkipFileImport
+          plexGuid={title.plex_guid}
+          versionId={multi ? activeVersionId : undefined}
+          onImported={() => onChanged(title)}
+        />
+      )}
       {previewSeg && (
         <Modal
           title={t('segs_preview_title')}
