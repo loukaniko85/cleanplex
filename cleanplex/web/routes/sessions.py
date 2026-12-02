@@ -14,13 +14,36 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
 
+async def _segments_for_session(session) -> list[dict]:
+    """Return the segments that apply to the exact version this session is playing."""
+    identifies_version = bool(
+        getattr(session, "part_id", 0)
+        or getattr(session, "plex_media_id", "")
+        or getattr(session, "file_path", "")
+    )
+    if identifies_version:
+        return await db.get_segments_for_session(
+            rating_key=session.rating_key,
+            plex_guid=session.plex_guid,
+            part_id=getattr(session, "part_id", 0),
+            plex_media_id=getattr(session, "plex_media_id", ""),
+            file_path=getattr(session, "file_path", ""),
+        )
+    segments = await db.get_segments_for_guid(session.plex_guid)
+    if not segments and session.rating_key:
+        # Same fallback as the filter engine: a session GUID can differ from the scanned GUID.
+        segments = await db.get_segments_by_rating_key(session.rating_key)
+    return segments
+
+
 async def _filtering_state(session, enabled: bool, prefs_cache: dict[str, dict]) -> str:
     """Say whether this viewer's stream is being cut, and if not, why (#192).
 
-    A stream is cut only when all three hold: the viewer's filter is on, the title is
-    scanned, and it has a segment that fires at the viewer's levels (active). Otherwise:
-    off (filter switched off); clear (scanned, nothing to cut); ignored / library_excluded /
-    rating_skipped (not scanned because of those settings); not_scanned (waiting for a scan).
+    A title is being cut when it has a segment that fires at the viewer's levels. That can
+    happen before Cleanplex has scanned it, because imported and manually added segments are
+    live immediately: that state is ``imported``. Otherwise: off (filter switched off);
+    clear (scanned, nothing to cut); ignored / library_excluded / rating_skipped (the
+    scanner will not process it and there is nothing to cut yet); not_scanned (waiting).
     """
     if not enabled:
         return "off"
@@ -28,33 +51,28 @@ async def _filtering_state(session, enabled: bool, prefs_cache: dict[str, dict])
     job = await db.get_scan_job_by_guid(session.plex_guid)
     if job is None and session.rating_key:
         job = await db.get_scan_job_by_rating_key(session.rating_key)
-    if job is None:
-        return "not_scanned"
-    if job["status"] != "done":
-        if job.get("ignored"):
-            return "ignored"
-        if job.get("library_id") in set(json.loads(await db.get_setting("excluded_library_ids", "[]"))):
-            return "library_excluded"
-        if not rating_allowed(job.get("content_rating"), json.loads(await db.get_setting("scan_ratings", "[]"))):
-            return "rating_skipped"
-        return "not_scanned"
-    segments = (
-        await db.get_segments_for_session(
-            rating_key=session.rating_key,
-            plex_guid=session.plex_guid,
-            part_id=getattr(session, "part_id", 0),
-            plex_media_id=getattr(session, "plex_media_id", ""),
-            file_path=getattr(session, "file_path", ""),
-        )
-        if (getattr(session, "part_id", 0) or getattr(session, "plex_media_id", "") or getattr(session, "file_path", ""))
-        else await db.get_segments_for_guid(session.plex_guid)
-    )
-    if not segments and not (getattr(session, "part_id", 0) or getattr(session, "plex_media_id", "") or getattr(session, "file_path", "")) and session.rating_key:
-        segments = await db.get_segments_by_rating_key(session.rating_key)
+
+    segments = await _segments_for_session(session)
     if session.user not in prefs_cache:
         prefs_cache[session.user] = await db.get_effective_user_category_prefs(session.user)
     prefs = prefs_cache[session.user]
-    return "active" if any(_is_filtered(seg, prefs) for seg in segments) else "clear"
+    cuts = any(_is_filtered(seg, prefs) for seg in segments)
+
+    if job is not None and job["status"] == "done":
+        return "active" if cuts else "clear"
+    # Imported/manual segments are already being cut even though the scanner has not
+    # finished this title. Saying "not scanned" here hid real skips from the Dashboard.
+    if cuts:
+        return "imported"
+    if job is None:
+        return "not_scanned"
+    if job.get("ignored"):
+        return "ignored"
+    if job.get("library_id") in set(json.loads(await db.get_setting("excluded_library_ids", "[]"))):
+        return "library_excluded"
+    if not rating_allowed(job.get("content_rating"), json.loads(await db.get_setting("scan_ratings", "[]"))):
+        return "rating_skipped"
+    return "not_scanned"
 
 
 @router.get("")

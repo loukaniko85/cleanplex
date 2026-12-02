@@ -65,6 +65,14 @@ def test_nginx_config_keeps_the_safety_rules():
     assert "listen [::]:32480;" in conf
     # The port must survive in Host: Plex builds redirect URLs from it.
     assert "proxy_set_header Host $http_host;" in conf and "Host $host;" not in conf
+    # The resolved client address reaches Plex under both common header names.
+    assert "proxy_set_header X-Real-IP $cleanplex_xff;" in conf
+    assert "proxy_set_header X-Forwarded-Proto $scheme;" in conf
+    # auth_request locations do not inherit the server-level proxy_set_header directives.
+    assert conf.count("proxy_set_header X-Forwarded-For $cleanplex_xff;") == 3
+
+
+
 
 
 def test_nginx_logs_redact_query_strings_and_live_under_data(tmp_path):

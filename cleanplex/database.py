@@ -4015,6 +4015,25 @@ async def get_queued_scan_jobs(limit: int | None = None, offset: int = 0) -> lis
         return [dict(r) for r in await conn.execute_fetchall(sql, params)]
 
 
+async def get_recent_scan_failures(limit: int = 5) -> list[dict]:
+    """Return the latest failed version scans that recorded an error message."""
+    capped = max(1, min(int(limit), 50))
+    async with get_connection() as conn:
+        rows = await conn.execute_fetchall(
+            """
+            SELECT v.plex_guid, v.error_msg, v.finished_at, v.resolution,
+                   COALESCE(j.title, v.plex_guid) AS title
+            FROM title_versions v
+            LEFT JOIN scan_jobs j ON j.plex_guid = v.plex_guid
+            WHERE v.status = 'failed' AND COALESCE(v.error_msg, '') <> ''
+            ORDER BY COALESCE(v.finished_at, v.created_at) DESC
+            LIMIT ?
+            """,
+            (capped,),
+        )
+        return [dict(r) for r in rows]
+
+
 async def count_queued_scan_jobs() -> int:
     """Return how many version jobs are waiting in the queue."""
     async with get_connection() as conn:

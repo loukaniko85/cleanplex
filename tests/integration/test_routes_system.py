@@ -22,12 +22,31 @@ async def test_system_status_reports_provider_queue_and_cache(http_client):
     assert resp.status_code == 200
     body = resp.json()
     assert "active_provider" in body["inference"]
+    assert "available_providers" in body["inference"]
+    assert "hwaccels" in body["ffmpeg"]
     assert "queued" in body["queue"]
     assert "thumbnails" in body["cache"]
+    assert body["cache"]["thumbnails"]["clearable"] is True
+    assert body["cache"]["models"]["clearable"] is False
+    assert body["cache"]["feedback"]["clearable"] is False
+
+
+async def test_system_status_lists_recent_scan_failures(http_client):
+    await _job()
+    await db.update_scan_job_status("g1", "failed", error_msg="ffmpeg exploded")
+    resp = await http_client.get("/api/system/status")
+    assert resp.status_code == 200
+    failures = resp.json()["scans"]["recent_failures"]
+    assert failures and failures[0]["error_msg"] == "ffmpeg exploded"
 
 
 async def test_cache_clear_rejects_models(http_client):
     resp = await http_client.post("/api/system/cache/clear", json={"kind": "models"})
+    assert resp.status_code == 422
+
+
+async def test_cache_clear_rejects_feedback_frames(http_client):
+    resp = await http_client.post("/api/system/cache/clear", json={"kind": "feedback"})
     assert resp.status_code == 422
 
 
@@ -55,3 +74,13 @@ async def test_manual_segment_rejects_bad_range(http_client):
         "category": "nudity", "severity": "high", "action": "skip",
     })
     assert resp.status_code == 422
+
+
+async def test_manual_segment_rejects_an_end_past_the_runtime(http_client):
+    await _job()  # 60_000 ms long
+    resp = await http_client.post("/api/segments/add", json={
+        "plex_guid": "g1", "start_ms": 50_000, "end_ms": 90_000,
+        "category": "nudity", "severity": "high", "action": "skip",
+    })
+    assert resp.status_code == 422
+    assert "past the end" in resp.json()["detail"]

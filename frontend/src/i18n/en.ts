@@ -196,6 +196,8 @@ export const en = {
   // Filtering badges
   filter_state_active: 'Being cut',
   filter_state_active_title: 'This title has segments that are skipped for this viewer.',
+  filter_state_imported: 'Cutting imported skips',
+  filter_state_imported_title: 'Imported or manually added skips are active even though the scanner has not finished this title yet.',
   filter_state_clear: 'Not cut: nothing to cut',
   filter_state_clear_title: "Scanned: nothing in this title needs cutting at this viewer's levels.",
   filter_state_ignored: 'Not cut: title ignored',

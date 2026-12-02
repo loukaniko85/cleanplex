@@ -57,6 +57,18 @@ async def test_config_scan_workers_minimum_one():
     assert config.scan_workers == 1
 
 
+async def test_explicit_inference_device_beats_the_env_default(monkeypatch):
+    monkeypatch.setenv("CLEANPLEX_INFERENCE_DEVICE", "auto")
+    await db.set_setting("inference_device", "cpu")
+    assert (await Config.load()).inference_device == "cpu"
+
+
+async def test_inference_device_env_fills_in_while_the_setting_is_auto(monkeypatch):
+    monkeypatch.setenv("CLEANPLEX_INFERENCE_DEVICE", "cuda")
+    await db.set_setting("inference_device", "auto")
+    assert (await Config.load()).inference_device == "cuda"
+
+
 # ── is_configured ──────────────────────────────────────────────────────────────
 
 def test_is_configured_true_when_url_and_token_set():

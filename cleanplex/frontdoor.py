@@ -224,6 +224,10 @@ http {{
         proxy_set_header Host $http_host;
         # Replaces anything the client sent: a remote client must not claim a LAN address.
         proxy_set_header X-Forwarded-For $cleanplex_xff;
+        # The same resolved address for tools that read X-Real-IP. Empty for LAN viewers,
+        # exactly like X-Forwarded-For, so Plex keeps treating them as local.
+        proxy_set_header X-Real-IP $cleanplex_xff;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $cleanplex_connection;
 
@@ -248,6 +252,8 @@ http {{
             proxy_pass_request_body off;
             proxy_set_header Content-Length "";
             proxy_set_header X-Original-URI $request_uri;
+            proxy_set_header X-Forwarded-For $cleanplex_xff;
+            proxy_set_header X-Real-IP $cleanplex_xff;
         }}
         location = /_cleanplex/segment {{
             internal;
@@ -255,6 +261,8 @@ http {{
             proxy_pass_request_body off;
             proxy_set_header Content-Length "";
             proxy_set_header X-Original-URI $request_uri;
+            proxy_set_header X-Forwarded-For $cleanplex_xff;
+            proxy_set_header X-Real-IP $cleanplex_xff;
         }}
 
         location / {{ proxy_pass http://cleanplex_plex; }}

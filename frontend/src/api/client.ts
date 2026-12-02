@@ -6,7 +6,6 @@ interface RequestOptions {
 
 async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   const url = `${BASE}${path}`
-  console.log(`[API] ${method} ${url}`)
   const res = await fetch(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -16,7 +15,15 @@ async function request<T>(method: string, path: string, body?: unknown, options?
   if (!res.ok) {
     const text = await res.text()
     console.error(`[API ERROR] ${method} ${url} - ${res.status}: ${text}`)
-    throw new Error(`${res.status} ${text}`)
+    // FastAPI puts the useful message in detail; show that instead of raw JSON.
+    let detail = text
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown }
+      if (typeof parsed.detail === 'string') detail = parsed.detail
+    } catch {
+      // Not JSON; keep the body.
+    }
+    throw new Error(`${res.status} ${detail}`)
   }
   return res.json()
 }

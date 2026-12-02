@@ -44,7 +44,7 @@ _PLEX_IMAGE_CACHE_TTL = 3600.0
 _PLEX_IMAGE_CACHE_MAX = 300
 
 # Disk-based poster cache: persists across server restarts and survives process memory limits.
-# Files are stored under ~/.cleanplex/posters/ and refreshed when older than 7 days.
+# Files are stored under CLEANPLEX_DATA/posters/ and refreshed when older than 7 days.
 _POSTERS_DIR = data_path("posters")
 _POSTER_DISK_TTL = 7 * 24 * 3600.0  # 7 days
 
@@ -357,7 +357,7 @@ async def get_plex_image(path: str):
 
     Cache hierarchy:
     1. In-memory cache (1-hour TTL) — fastest, avoids disk reads on repeated requests.
-    2. Disk cache under ~/.cleanplex/posters/ (7-day TTL) — survives server restarts.
+    2. Disk cache under CLEANPLEX_DATA/posters/ (7-day TTL) — survives server restarts.
     3. Plex API fetch — writes to both disk and memory caches on miss.
     """
     if not path:

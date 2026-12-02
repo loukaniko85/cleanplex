@@ -15,15 +15,19 @@ class ClearCache(BaseModel):
 
 
 @router.get("/status")
-async def status():
-    """Return inference provider, queue depth, disk space and cache sizes."""
-    return await system_status.status()
+async def status(refresh: bool = False):
+    """Return inference, queue, hardware, disk and cache status.
+
+    ``refresh=1`` re-walks the cache directories instead of using the short-lived
+    size cache, for the page's Refresh button.
+    """
+    return await system_status.status(refresh=refresh)
 
 
 @router.get("/cache")
-async def cache():
+async def cache(refresh: bool = False):
     """Return cache sizes only."""
-    return await system_status.cache_usage()
+    return await system_status.cache_usage(force=refresh)
 
 
 @router.post("/cache/clear")

@@ -136,14 +136,19 @@ async def update_settings(payload: SettingsPayload):
     if not data.get("plex_token"):
         data.pop("plex_token", None)
 
-    # Check if scan_workers is being changed
-    scan_workers_changed = False
-    # A new thread cap only reaches inference sessions when the pool is rebuilt.
-    for key, fallback in (("scan_workers", "2"), ("inference_threads", "0")):
+    # These settings are read once when the scanner pool starts. A change only
+    # reaches live workers after the pool is rebuilt.
+    pool_restart_needed = False
+    for key, fallback in (
+        ("scan_workers", "2"),
+        ("inference_threads", "0"),
+        ("ffmpeg_threads", "0"),
+        ("inference_device", "auto"),
+    ):
         if key in data:
             current = await db.get_setting(key, fallback)
             if data[key] != current:
-                scan_workers_changed = True
+                pool_restart_needed = True
                 logger.info("%s changing from %s to %s", key, current, data[key])
     
     await db.update_settings(data)
@@ -160,8 +165,8 @@ async def update_settings(payload: SettingsPayload):
         if url and token:
             plex_mod.init_client(url, token)
     
-    # Restart scanner pool if worker count changed
-    if scan_workers_changed:
+    # Rebuild the pool so worker count, thread caps and the inference device apply.
+    if pool_restart_needed:
         await scan_mod.request_scanner_restart()
 
     events.publish("settings_changed")

@@ -98,6 +98,7 @@ describe('Dashboard', () => {
 
   it.each([
     ['active', 'Being cut'],
+    ['imported', 'Cutting imported skips'],
     ['clear', 'Not cut: nothing to cut'],
     ['ignored', 'Not cut: title ignored'],
     ['library_excluded', 'Not cut: library excluded'],

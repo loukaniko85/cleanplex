@@ -140,10 +140,16 @@ async def test_filtering_state_says_rating_skipped_when_the_rating_is_not_scanne
     assert await _state_for(http_client, _active_session()) == "rating_skipped"
 
 
-async def test_filtering_state_is_not_cut_for_an_unscanned_title_even_with_segments(http_client):
+async def test_filtering_state_reports_imported_skips_for_an_unscanned_title(http_client):
     await _title(status="pending")
     await db.insert_segment("g1", "Movie", 1000, 5000, labels="BUTTOCKS_EXPOSED")
-    assert await _state_for(http_client, _active_session()) == "not_scanned"
+    assert await _state_for(http_client, _active_session()) == "imported"
+
+
+async def test_imported_skips_still_cut_a_pending_ignored_title(http_client):
+    await _title(status="pending", ignored=True)
+    await db.insert_segment("g1", "Movie", 1000, 5000, labels="BUTTOCKS_EXPOSED")
+    assert await _state_for(http_client, _active_session()) == "imported"
 
 
 async def test_filtering_state_still_cuts_an_ignored_title_that_has_segments(http_client):

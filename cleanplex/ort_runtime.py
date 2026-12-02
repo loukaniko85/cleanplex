@@ -56,6 +56,17 @@ def providers() -> list[str]:
     return list(_providers)
 
 
+def available_providers() -> list[str]:
+    """Providers onnxruntime can create on this host, independent of the selection."""
+    try:
+        import onnxruntime as ort
+
+        return list(ort.get_available_providers())
+    except Exception as exc:  # noqa: BLE001 - status must work without onnxruntime
+        logger.debug("Could not query onnxruntime providers: %s", exc)
+        return []
+
+
 def active_provider() -> str:
     """The provider actually selected for the current scanner pool."""
     return _active_provider

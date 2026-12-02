@@ -17,7 +17,7 @@ interface Session {
   is_controllable: boolean
   filtering_enabled: boolean
   // Whether this stream is being cut for this viewer, and why not when it is not (#192)
-  filtering_state: 'off' | 'active' | 'clear' | 'ignored' | 'library_excluded' | 'rating_skipped' | 'not_scanned'
+  filtering_state: 'off' | 'active' | 'imported' | 'clear' | 'ignored' | 'library_excluded' | 'rating_skipped' | 'not_scanned'
   thumb_url: string
 }
 
@@ -48,6 +48,7 @@ interface ScannerStatus {
 const NOT_CUT = 'text-gray-400 bg-white/5'
 const FILTERING_BADGES: Record<Session['filtering_state'], { textKey: TranslationKey; cls: string; titleKey: TranslationKey }> = {
   active: { textKey: 'filter_state_active', cls: 'text-hayaa-gold bg-hayaa-gold/10', titleKey: 'filter_state_active_title' },
+  imported: { textKey: 'filter_state_imported', cls: 'text-blue-400 bg-blue-400/10', titleKey: 'filter_state_imported_title' },
   clear: { textKey: 'filter_state_clear', cls: 'text-green-400 bg-green-400/10', titleKey: 'filter_state_clear_title' },
   ignored: { textKey: 'filter_state_ignored', cls: NOT_CUT, titleKey: 'filter_state_ignored_title' },
   library_excluded: { textKey: 'filter_state_library_excluded', cls: NOT_CUT, titleKey: 'filter_state_library_excluded_title' },

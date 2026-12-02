@@ -57,6 +57,11 @@ _FFMPEG_BIN = _find_bin("ffmpeg", _FFMPEG_SEARCH_PATHS)
 _FFPROBE_BIN = _find_bin("ffprobe", _FFPROBE_SEARCH_PATHS)
 
 
+def ffmpeg_bin() -> str:
+    """The resolved ffmpeg executable used for scans and previews."""
+    return _FFMPEG_BIN
+
+
 def check_ffmpeg() -> bool:
     return Path(_FFMPEG_BIN).exists() or shutil.which("ffmpeg") is not None
 

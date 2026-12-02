@@ -97,6 +97,13 @@ class Config:
                     continue
             return out
 
+        db_device = (s.get("inference_device") or "auto").strip().lower()
+        env_device = os.environ.get("CLEANPLEX_INFERENCE_DEVICE", "").strip().lower()
+        # An explicit CPU/CUDA choice in Settings must beat the container default,
+        # or the GPU overlay's CLEANPLEX_INFERENCE_DEVICE=auto makes the dropdown
+        # look broken. The env var still supplies the default while the setting is auto.
+        inference_device = db_device if db_device in ("cpu", "cuda") else (env_device or db_device)
+
         return cls(
             plex_url=s.get("plex_url", ""),
             plex_token=s.get("plex_token", ""),
@@ -122,9 +129,8 @@ class Config:
             verifier_loss_pct=int(s.get("verifier_loss_pct", "0")),
             ignore_credits=s.get("ignore_credits", "1") == "1",
             inference_threads=max(0, int(s.get("inference_threads", "0"))),
-            ffmpeg_threads=max(0, int(s.get("ffmpeg_threads", "0"))),
-            inference_device=(os.environ.get("CLEANPLEX_INFERENCE_DEVICE")
-                              or s.get("inference_device", "auto")).strip().lower(),
+            ffmpeg_threads=min(64, max(0, int(s.get("ffmpeg_threads", "0")))),
+            inference_device=inference_device,
             hw_decode=s.get("hw_decode", "1") == "1",
             scan_ratings=_labels(s.get("scan_ratings", "[]")),
             scan_labels=_labels(s.get("scan_labels", "[]")),

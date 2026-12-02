@@ -10,14 +10,14 @@ A home server service that watches your Plex streams and, for the accounts you c
 
 ## What this fork adds
 
-Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.5.0** and adds:
+Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.5.1** and adds:
 
 - **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue index is mirrored locally and refreshed every 24 hours; matching prefers IMDb/TMDB IDs, then title + year or show + season/episode. See [Importing Skip Files](#importing-skip-files).
 - **SkipDB and WhenJumpScare.** SkipDB's open daily dump adds intro/recap/outro/preview timings. WhenJumpScare fear markers are fetched on demand and cached per film for seven days, never bulk-copied.
 - **Coverage command center.** A `/coverage` page shows every title's state (local, imported, community, available or missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
 - **Watched import folder.** Point `import_watch_dir` at a folder of `.skp`/`.edl`/`.mcf`/`.txt` files; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
 - **Priority scanning.** The queue runs currently watched and recently watched titles first, then recently added ones; *Prioritise selected* on Coverage makes a manual choice win.
-- **System status page.** GPU provider/CUDA status, scan queue, disk space and per-cache sizes, with safe clearing of thumbnails/posters/previews/hover/feedback (models are protected).
+- **System status page.** Inference provider and available providers, ffmpeg hardware decoders, host load/memory/uptime, scan queue, recent scan errors, disk space and per-cache sizes, with confirmed clearing of thumbnails/posters/previews/hover (models and feedback frames are protected).
 - **Manual segment add.** Add a start/end range, category and skip/mute action directly from a title’s expanded row, alongside paste/upload import.
 - **Community reads without an account.** Accepted Hayaa claims are pulled anonymously every six hours; signing in is only for contributing scans, votes and verification.
 - **Optional GPU inference.** The `-gpu` image uses CUDA for NudeNet and SigLIP when available, with automatic CPU fallback. The normal image stays CPU-only.
@@ -83,7 +83,7 @@ The web UI has no login and listens on `http://localhost:7979` by default; expos
 
 ### Docker (NAS, Unraid, Synology, QNAP, TrueNAS, any Docker host)
 
-The image `ghcr.io/loukaniko85/cleanplex:0.5.0` (also tagged `:0.4`, `:cpu-latest` and `:latest`) needs no manual setup. It ships nginx **1.30.8 from the official nginx.org stable repository**, pinned in the Dockerfile, instead of the older distro nginx. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
+The image `ghcr.io/loukaniko85/cleanplex:0.5.1` (also tagged `:0.4`, `:cpu-latest` and `:latest`) needs no manual setup. It ships nginx **1.30.8 from the official nginx.org stable repository**, pinned in the Dockerfile, instead of the older distro nginx. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
 
 **New setup (Plex and Cleanplex together):** set `MEDIA_PATH` (and optionally `PLEX_CONFIG`, `PUID`, `PGID`, `TZ`) in a `.env` file and run `docker compose up -d` with [docker-compose.yml](docker-compose.yml). Claim the server at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. Cleanplex joins Plex's network, and the host's port 32400 goes to the front door, so every client passes it.
 
@@ -91,7 +91,7 @@ The image `ghcr.io/loukaniko85/cleanplex:0.5.0` (also tagged `:0.4`, `:cpu-lates
 
 **Plex uses host networking:** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables rule on the host for the lifetime of the container and needs a kernel with nftables (many Synology models do not have it; use the existing-plex file there).
 
-**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.5.0` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
+**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.5.1` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
 
 **Home Assistant:** upstream's [ha-cleanplex](https://github.com/nazmolla/ha-cleanplex) integration (HACS custom repository) works with this fork too — it only polls the web API. It shows scan queue, progress, streams and front door state, and can pause scanning.
 
@@ -108,7 +108,7 @@ Rules for every layout:
 docker compose -f docker-compose.yml -f docker/compose.gpu.yml up -d
 ```
 
-The overlay uses `ghcr.io/loukaniko85/cleanplex:gpu-latest`, reserves the NVIDIA GPU, and sets `CLEANPLEX_INFERENCE_DEVICE=auto`. The GPU image pins `onnxruntime-gpu==1.26.0` because this image ships CUDA 12.8; newer PyPI releases default to CUDA 13. Bump the CUDA base and onnxruntime pin together. CUDA is used only when onnxruntime exposes `CUDAExecutionProvider`; otherwise scans fall back to CPU. **Hardware video decoding is a separate setting**: the GPU overlay does not change ffmpeg decode, and a device pass-through is needed for NVDEC/VAAPI. The GPU image is amd64-only; the normal multi-arch image is unchanged.
+The overlay uses `ghcr.io/loukaniko85/cleanplex:gpu-latest`, reserves the NVIDIA GPU, and sets `CLEANPLEX_INFERENCE_DEVICE=auto`. The GPU image pins `onnxruntime-gpu==1.26.0` because this image ships CUDA 12.8; newer PyPI releases default to CUDA 13. Bump the CUDA base and onnxruntime pin together. CUDA is used only when onnxruntime exposes `CUDAExecutionProvider`; otherwise scans fall back to CPU. Pick **CPU** or **CUDA** under Settings → Detection & Performance: an explicit choice there wins over the container's `CLEANPLEX_INFERENCE_DEVICE` default, which only fills in while the setting is **auto**. **Hardware video decoding is a separate setting**: the GPU overlay does not change ffmpeg decode, and a device pass-through is needed for NVDEC/VAAPI. The GPU image is amd64-only; the normal multi-arch image is unchanged.
 
 **Multi-GPU hosts:** do not pass a single GPU by UUID if you also need ffmpeg NVDEC. There is a known NVIDIA/ffmpeg issue where `CUDAExecutionProvider` works but `cuvidGetDecoderCaps` returns `CUDA_ERROR_NO_DEVICE`. Set `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=all`, then use `CUDA_VISIBLE_DEVICES` to choose the inference GPU. The GPU overlay does this by default; on Unraid, set the template’s NVIDIA Visible Devices field to `all` rather than a single GPU UUID.
 
@@ -350,6 +350,18 @@ Once saved, the token is never sent back to the browser: Settings shows "Saved. 
 
 **Only publish Plex's port 32400, not 7979.** The nginx front door only proxies Plex paths; it does not expose the Cleanplex admin API. Its access log is written to `${CLEANPLEX_DATA}/logs/cleanplex-nginx-access.log` for CrowdSec or another log ingester. The format deliberately logs the path but **not the query string**, because Plex clients put `X-Plex-Token` there. Error logs are beside it as `cleanplex-nginx-error.log`.
 
+**Real client IP and CrowdSec.** For remote viewers the front door sends `X-Forwarded-For` and `X-Real-IP` to Plex. Plex does adopt the address — its log says `Using X-Forwarded-For: 1.2.3.4 as remote address` — but Plex's `Completed:`/`Request:` lines always record the **socket peer**, which is the Cleanplex container. CrowdSec's Plex parsers read those lines, so they see `172.x.x.x`. **Read the front-door access log instead**, where the first field is the real client:
+
+```yaml
+# /etc/crowdsec/acquis.d/cleanplex.yaml (path on the CrowdSec host)
+filenames:
+  - /mnt/user/appdata/cleanplex/logs/cleanplex-nginx-access.log
+labels:
+  type: nginx
+```
+
+Use the `crowdsecurity/nginx` collection (or your existing nginx parser) so generic HTTP scenarios keep working. The log is written in nginx combined format; the query string is deliberately stripped so `X-Plex-Token` never reaches CrowdSec.
+
 
 **Container hardening.** The compose files drop all Linux capabilities except the five the entrypoint needs to chown `/data` and drop to PUID/PGID (`cap_add: CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID`), set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and Docker log size. The host-network variant adds back only `NET_ADMIN`, which nftables needs for the 32400 redirect.
 
@@ -417,10 +429,14 @@ A user with no saved profile follows the Adults levels: nudity and sex at 3, vio
 - **Watched import status** — configured folder, imported count and errors
 
 #### System
-- **Inference** — active provider (`cuda` or `cpu`), provider order and CUDA visibility
+- **Inference** — active provider (`cuda` or `cpu`), provider order, every provider onnxruntime exposes, and CUDA visibility
+- **Hardware decoding** — the decoders ffmpeg reports (`cuda`, `vaapi`, `videotoolbox`, …); a scan still falls back to software when the device is unavailable
+- **Host** — 1/5/15-minute load, CPU count, memory use and process uptime
 - **Queue** — queued and scanning counts
-- **Data disk** — used/free space for the data directory
-- **Caches** — models, thumbnails, posters, previews, hover previews and feedback frames, with per-cache clearing; model files cannot be cleared from here
+- **Recent scan errors** — the last five failed versions with their error text
+- **Data disk** — used/free space for the data directory, highlighted when free space is under 5%
+- **Caches** — models, thumbnails, posters, previews, hover previews and feedback frames, with per-cache clearing behind a Confirm step. Models and feedback frames are protected: models are required for scanning and feedback frames train the verifier
+- Cache sizes are reused for a minute between polls; **Refresh** re-walks them immediately
 
 #### Settings
 - **Plex Connection** — Server URL and token, with a connection test
@@ -592,7 +608,7 @@ Titles can be marked as **ignored** to skip them during background scans:
 | `CLEANPLEX_AUTH_USER` | `admin` | Optional HTTP Basic user for the UI/API/MCP |
 | `CLEANPLEX_AUTH_PASSWORD` | none | Set to require HTTP Basic auth on the whole admin surface; use with HTTPS |
 | `CLEANPLEX_IMPORT_ROOT` | `CLEANPLEX_DATA` | Watched import folders must resolve inside this directory |
-| `CLEANPLEX_INFERENCE_DEVICE` | `auto` | `auto`, `cpu` or `cuda` for NudeNet/SigLIP onnxruntime sessions |
+| `CLEANPLEX_INFERENCE_DEVICE` | `auto` | `auto`, `cpu` or `cuda` default for NudeNet/SigLIP sessions; an explicit CPU/CUDA choice in Settings wins |
 | `CLEANPLEX_CATALOG_MIRROR` | `1` | Docker: mirror the VideoSkip Exchange index into `/data`; `0` disables |
 | `CLEANPLEX_CATALOG_REFRESH_HOURS` | `24` | Hours between VideoSkip catalogue refreshes |
 | `CLEANPLEX_SKIPDB_MIRROR` | `1` | Docker: mirror SkipDB's public daily dump into `/data`; `0` disables |

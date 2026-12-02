@@ -140,14 +140,27 @@ export default function TitleSegments({
           className="flex flex-wrap items-end gap-2 rounded-lg border border-hayaa-border bg-hayaa-card/60 p-3 text-xs"
           onSubmit={async e => {
             e.preventDefault()
-            const parse = (value: string) => {
-              const parts = value.split(':').map(Number)
-              if (parts.some(Number.isNaN)) return -1
-              return parts.reduce((acc, part) => acc * 60 + part, 0) * 1000
+            const parseTimecode = (value: string): number | null => {
+              const parts = value.trim().split(':')
+              if (parts.length < 1 || parts.length > 3 || parts.some(part => !/^\d+$/.test(part))) return null
+              const nums = parts.map(Number)
+              // Only the leading field can exceed 59: HH:MM:SS, MM:SS or SS.
+              if (nums.length > 1 && nums[nums.length - 1] >= 60) return null
+              if (nums.length === 3 && nums[1] >= 60) return null
+              return nums.reduce((acc, part) => acc * 60 + part, 0) * 1000
             }
-            const start = parse(manual.start)
-            const end = parse(manual.end)
-            if (start < 0 || end <= start) { setAddError('Use HH:MM:SS and an end after the start.'); return }
+            const start = parseTimecode(manual.start)
+            const end = parseTimecode(manual.end)
+            if (start === null || end === null) {
+              setAddError('Use HH:MM:SS or MM:SS, with minutes and seconds under 60.')
+              return
+            }
+            if (end <= start) { setAddError('The end must be after the start.'); return }
+            const runtime = selectedVer?.duration_ms || versions[0]?.duration_ms || 0
+            if (runtime && end > runtime + 5000) {
+              setAddError('The end is past the end of this title.')
+              return
+            }
             setAddBusy(true); setAddError('')
             try {
               await api.post('/api/segments/add', {

@@ -139,6 +139,22 @@ async def add_segment(payload: AddSegmentPayload):
         raise HTTPException(status_code=422, detail=f"Unknown severity: {payload.severity}")
     if payload.action not in ("skip", "mute"):
         raise HTTPException(status_code=422, detail="action must be skip or mute")
+
+    job = await db.get_scan_job_by_guid(payload.plex_guid)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Unknown title: {payload.plex_guid}")
+    duration_ms = int(job.get("duration_ms") or 0)
+    if payload.version_id is not None:
+        version = await db.get_title_version(payload.version_id)
+        if version is None or version["plex_guid"] != payload.plex_guid:
+            raise HTTPException(status_code=404, detail=f"Unknown title version: {payload.version_id}")
+        duration_ms = int(version.get("duration_ms") or duration_ms)
+    if duration_ms and payload.end_ms > duration_ms + DURATION_TOLERANCE_MS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"end_ms is past the end of this title ({duration_ms}ms)",
+        )
+
     return await _store(
         payload.plex_guid,
         [{
