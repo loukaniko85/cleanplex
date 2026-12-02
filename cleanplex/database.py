@@ -574,6 +574,9 @@ DEFAULT_SETTINGS = {
     "sync_timing_tolerance_ms": "2000",
     # Pull consensus claims without linking an account; writes still need a link.
     "hayaa_public_read": "1",
+    # Community reads refresh automatically; 0 keeps the manual-only behaviour.
+    "hayaa_auto_sync": "1",
+    "hayaa_sync_interval_h": "6",
     # Days of skip history to keep; pruned at startup. 0 disables pruning.
     "skip_event_retention_days": "90",
 }
@@ -5666,6 +5669,15 @@ async def iter_catalog_videos() -> list[dict]:
             "FROM videoskip_catalog_video v WHERE skip_count > 0 ORDER BY v.video_id"
         )).fetchall()
     return [dict(row) for row in rows]
+
+
+async def get_catalog_skip(skip_id: str) -> dict | None:
+    """Return one cached skip-file row, or None when it has not been mirrored."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT * FROM videoskip_catalog_skip WHERE skip_id=?", (skip_id,)
+        )).fetchone()
+    return dict(row) if row else None
 
 
 async def get_catalog_skips_for_video(video_id: str) -> list[dict]:

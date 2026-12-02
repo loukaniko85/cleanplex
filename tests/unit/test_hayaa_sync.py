@@ -466,15 +466,16 @@ async def test_a_daily_quota_refusal_says_so_and_when_it_resumes(tmp_path):
     assert last["error"].startswith("Daily upload limit reached; continues after")
 
 
-async def test_auto_sync_due_needs_opt_in_link_and_interval(tmp_path):
+async def test_auto_sync_due_defaults_on_and_respects_interval(tmp_path):
     fake = FakeApi()
     await _linked_title(tmp_path, fake)
+    assert await hs.auto_sync_due()
+    await db.set_setting("hayaa_auto_sync", "0")
     assert not await hs.auto_sync_due()
     await db.set_setting("hayaa_auto_sync", "1")
-    assert await hs.auto_sync_due()
     await db.set_setting("hayaa_last_sync", str(time.time()))
     assert not await hs.auto_sync_due()
-    assert await hs.auto_sync_due(now=time.time() + 13 * 3600)
+    assert await hs.auto_sync_due(now=time.time() + 7 * 3600)
 
 
 async def test_local_rechecks_that_disagree_switch_to_verify_first():

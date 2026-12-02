@@ -48,7 +48,7 @@ async def test_unlink_when_not_linked_is_harmless(http_client):
 
 async def test_sync_status_has_defaults(http_client):
     body = (await http_client.get("/api/hayaa/sync")).json()
-    assert body["preset"] == "balanced" and body["auto_sync"] is False and body["running"] is False
+    assert body["preset"] == "balanced" and body["auto_sync"] is True and body["running"] is False
 
 
 async def test_sync_settings_save_and_validate(http_client):

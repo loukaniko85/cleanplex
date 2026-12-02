@@ -37,6 +37,11 @@ def parse_dump(payload: dict) -> list[dict]:
             continue
         if item.get("start_ms") is None or item.get("end_ms") is None:
             continue
+        try:
+            start_ms, end_ms = int(item["start_ms"]), int(item["end_ms"])
+            score = int(item.get("score") or 0)
+        except (TypeError, ValueError):
+            continue
         rows.append({
             "id": str(item.get("id") or ""),
             "imdb_id": str(item.get("imdb_id") or ""),
@@ -45,9 +50,9 @@ def parse_dump(payload: dict) -> list[dict]:
             "season": item.get("season"),
             "episode": item.get("episode"),
             "segment_type": str(item.get("segment_type") or ""),
-            "start_ms": int(item["start_ms"]),
-            "end_ms": int(item["end_ms"]),
-            "score": int(item.get("score") or 0),
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "score": score,
             "updated_at": str(item.get("updated_at") or ""),
             "category": "commercial",
             "severity": "minimal",
@@ -140,8 +145,12 @@ async def skipdb_supervisor(stop: asyncio.Event) -> None:
         return
     hours = max(1, int(os.environ.get("CLEANPLEX_SKIPDB_REFRESH_HOURS", "24")))
     while not stop.is_set():
-        await refresh()
-        await apply_matches()
+        try:
+            await refresh()
+            await apply_matches()
+        except Exception as exc:  # noqa: BLE001 - a mirror error must not stop the app
+            logger.warning("SkipDB mirror job failed: %s", exc)
+            await db.set_skipdb_state("last_error", str(exc))
         try:
             await asyncio.wait_for(stop.wait(), hours * 3600)
         except asyncio.TimeoutError:

@@ -214,7 +214,7 @@ class HayaaSyncService:
         """True when automatic sync is on, linked, not paused and the interval has passed."""
         now = now if now is not None else time.time()
         public_read = await db.get_setting("hayaa_public_read", "1") == "1"
-        if (await db.get_setting("hayaa_auto_sync", "0") != "1"
+        if (await db.get_setting("hayaa_auto_sync", "1") != "1"
                 or (not hayaa.is_linked() and not public_read) or self.running()):
             return False
         settings = await db.get_all_settings()

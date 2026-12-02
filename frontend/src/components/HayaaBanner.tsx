@@ -11,7 +11,7 @@ function dismissed(): boolean {
 }
 
 /**
- * One-time invitation to Hayaa for instances that are not signed in. "Not now" hides it for good
+ * One-time invitation to contribute for instances that are not signed in and not in public-read mode. "Not now" hides it for good
  * (per browser); signing in hides it too. Not shown on the Settings page, where the panel is.
  */
 export default function HayaaBanner() {
@@ -23,8 +23,8 @@ export default function HayaaBanner() {
   useEffect(() => {
     if (dismissed()) return
     const ctl = new AbortController()
-    api.get<{ linked: boolean }>('/api/hayaa/status', { signal: ctl.signal })
-      .then(s => setShow(!s.linked))
+    api.get<{ linked: boolean; public_read: boolean }>('/api/hayaa/status', { signal: ctl.signal })
+      .then(s => setShow(!s.linked && !s.public_read))
       .catch(() => {})
     return () => ctl.abort()
   }, [])

@@ -89,6 +89,12 @@ async def refresh(client: videoskip.VideoSkipClient | None = None) -> dict:
         }):
             changed_videos += 1
         for skip in video.skip_files:
+            existing = await db.get_catalog_skip(skip.skip_id)
+            if existing and all(str(existing.get(field) or "") == str(value or "") for field, value in (
+                ("author", skip.author), ("uploaded", skip.uploaded),
+                ("filters", skip.filters), ("downloads", skip.downloads),
+            )):
+                continue
             try:
                 _filename, body = await client.download_skip(skip.skip_id)
             except Exception as exc:  # noqa: BLE001
@@ -157,8 +163,22 @@ async def get_skip_body(skip_id: str) -> str | None:
     return await db.get_catalog_skip_body(skip_id)
 
 
+async def _refresh_due(hours: int) -> bool:
+    """True when the last successful refresh is older than the interval."""
+    last = await db.get_catalog_state("last_refresh", "")
+    if not last:
+        return True
+    try:
+        stamp = datetime.fromisoformat(last.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - stamp).total_seconds() >= hours * 3600
+
+
 async def catalog_supervisor(stop: asyncio.Event) -> None:
-    """Refresh the catalogue at startup and then on the configured interval."""
+    """Refresh when stale, then on the configured interval."""
     import os
 
     if os.environ.get("CLEANPLEX_CATALOG_MIRROR", "1").strip().lower() in ("0", "false", "no"):
@@ -166,11 +186,12 @@ async def catalog_supervisor(stop: asyncio.Event) -> None:
         return
     hours = max(1, int(os.environ.get("CLEANPLEX_CATALOG_REFRESH_HOURS", "24")))
     while not stop.is_set():
-        try:
-            await refresh()
-        except Exception as exc:  # noqa: BLE001 - never take the app down
-            logger.warning("VideoSkip catalogue refresh failed: %s", exc)
-            await db.set_catalog_state("last_error", str(exc))
+        if await _refresh_due(hours):
+            try:
+                await refresh()
+            except Exception as exc:  # noqa: BLE001 - never take the app down
+                logger.warning("VideoSkip catalogue refresh failed: %s", exc)
+                await db.set_catalog_state("last_error", str(exc))
         try:
             await asyncio.wait_for(stop.wait(), hours * 3600)
         except asyncio.TimeoutError:

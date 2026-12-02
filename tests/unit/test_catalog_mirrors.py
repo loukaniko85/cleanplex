@@ -101,3 +101,48 @@ def test_family_of_source_excludes_videoskip_and_skipdb():
 
     assert "videoskip" not in FAMILY_OF_SOURCE
     assert "skipdb" not in FAMILY_OF_SOURCE
+
+
+def test_parse_skipdb_dump_ignores_malformed_rows():
+    payload = {"segments": [
+        {"id": "bad", "status": "approved", "score": 1, "start_ms": "x", "end_ms": 2},
+        {"id": "ok", "status": "approved", "score": 1, "start_ms": 1, "end_ms": 2},
+    ]}
+    assert [row["id"] for row in skipdb_catalog.parse_dump(payload)] == ["ok"]
+
+
+async def test_videoskip_refresh_skips_unchanged_download(setup_db):
+    from types import SimpleNamespace
+    from cleanplex import videoskip
+
+    class FakeClient:
+        def __init__(self):
+            self.downloads = 0
+            self.video = videoskip.VideoRef(
+                video_id="442", title="Movie", year=2011, imdb_id="tt1",
+                skip_files=(videoskip.SkipFileRef(skip_id="12", author="A",
+                                                  filters="Adults", downloads=1),),
+            )
+
+        async def _request(self, path):
+            return SimpleNamespace(text='<a href="/exchange/videos/442/">Movie</a>')
+
+        async def get_video(self, video_id):
+            return self.video
+
+        async def download_skip(self, skip_id):
+            self.downloads += 1
+            return "x.skp", "00:00:01,000 --> 00:00:02,000\nCategory: other\n"
+
+    client = FakeClient()
+    await videoskip_catalog.refresh(client)
+    assert client.downloads == 1
+    await videoskip_catalog.refresh(client)
+    assert client.downloads == 1
+
+
+async def test_refresh_due_uses_last_refresh(setup_db):
+    from datetime import datetime, timezone
+    assert await videoskip_catalog._refresh_due(24) is True
+    await db.set_catalog_state("last_refresh", datetime.now(timezone.utc).isoformat())
+    assert await videoskip_catalog._refresh_due(24) is False

@@ -31,7 +31,7 @@ class SyncStatusReader:
         return {
             "running": running,
             "phase": phase,
-            "auto_sync": await db.get_setting("hayaa_auto_sync", "0") == "1",
+            "auto_sync": await db.get_setting("hayaa_auto_sync", "1") == "1",
             "interval_h": int(await db.get_setting("hayaa_sync_interval_h", "6") or 6),
             "preset": preset,
             "preset_auto_switched": await db.get_setting("hayaa_preset_auto_switched", "0") == "1",
