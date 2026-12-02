@@ -10,6 +10,14 @@ services:
   plex:
     image: lscr.io/linuxserver/plex:latest
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     environment:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
@@ -23,7 +31,7 @@ services:
       - "127.0.0.1:7979:7979"   # web UI stays local; publish only if you add auth
 
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.3.2
+    image: ghcr.io/loukaniko85/cleanplex:0.3.3
     restart: unless-stopped
     network_mode: service:plex
     depends_on: [plex]

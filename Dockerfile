@@ -26,7 +26,8 @@ COPY docker/entrypoint.sh /entrypoint.sh
 ENV CLEANPLEX_DATA=/data \
     CLEANPLEX_HOST=0.0.0.0 \
     CLEANPLEX_PROXY_HOST=127.0.0.1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 VOLUME /data
 # 7979: web UI. 32480: the front door (publish it as Plex's public port, 32400).
 EXPOSE 7979 32480

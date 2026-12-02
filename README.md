@@ -10,7 +10,7 @@ A home server service that watches your Plex streams and, for the accounts you c
 
 ## What this fork adds
 
-Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.3.2** and adds:
+Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.3.3** and adds:
 
 - **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue index is mirrored locally and refreshed every 24 hours; matching prefers IMDb/TMDB IDs, then title + year or show + season/episode. See [Importing Skip Files](#importing-skip-files).
 - **SkipDB and WhenJumpScare.** SkipDB's open daily dump adds intro/recap/outro/preview timings. WhenJumpScare fear markers are fetched on demand and cached per film for seven days, never bulk-copied.
@@ -80,7 +80,7 @@ The web UI has no login and listens on `http://localhost:7979` by default; expos
 
 ### Docker (NAS, Unraid, Synology, QNAP, TrueNAS, any Docker host)
 
-The image `ghcr.io/loukaniko85/cleanplex:0.3.2` (also tagged `:0.3` and `:latest`) needs no manual setup. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
+The image `ghcr.io/loukaniko85/cleanplex:0.3.3` (also tagged `:0.3` and `:latest`) needs no manual setup. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
 
 **New setup (Plex and Cleanplex together):** set `MEDIA_PATH` (and optionally `PLEX_CONFIG`, `PUID`, `PGID`, `TZ`) in a `.env` file and run `docker compose up -d` with [docker-compose.yml](docker-compose.yml). Claim the server at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. Cleanplex joins Plex's network, and the host's port 32400 goes to the front door, so every client passes it.
 
@@ -88,7 +88,7 @@ The image `ghcr.io/loukaniko85/cleanplex:0.3.2` (also tagged `:0.3` and `:latest
 
 **Plex uses host networking:** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables rule on the host for the lifetime of the container and needs a kernel with nftables (many Synology models do not have it; use the existing-plex file there).
 
-**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.3.2` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
+**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.3.3` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
 
 **Home Assistant:** upstream's [ha-cleanplex](https://github.com/nazmolla/ha-cleanplex) integration (HACS custom repository) works with this fork too — it only polls the web API. It shows scan queue, progress, streams and front door state, and can pause scanning.
 
@@ -336,6 +336,13 @@ Once saved, the token is never sent back to the browser: Settings shows "Saved. 
 **The web UI and API have no login by default.** Anyone who can reach port 7979 can change settings, scan, import files and delete segments. The fork is packaged with 7979 bound to `127.0.0.1` in the bridge compose files; do not publish it without protection. If you need remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) to require HTTP Basic authentication on the whole UI, API and MCP endpoint, and put it behind HTTPS. Cross-origin API calls are refused unless you list the origin in `CLEANPLEX_CORS_ORIGINS`.
 
 **Only publish Plex's port 32400, not 7979.** The nginx front door only proxies Plex paths; it does not expose the Cleanplex admin API. Its access log is written to `${CLEANPLEX_DATA}/logs/cleanplex-nginx-access.log` for CrowdSec or another log ingester. The format deliberately logs the path but **not the query string**, because Plex clients put `X-Plex-Token` there. Error logs are beside it as `cleanplex-nginx-error.log`.
+
+
+**Container hardening.** The compose files drop all Linux capabilities (`cap_drop: ALL`), set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and Docker log size. The host-network variant adds back only `NET_ADMIN`, which nftables needs for the 32400 redirect.
+
+**Host firewall / CrowdSec.** Only publish 32400. Block 7979, 7981 and 32480–32482 from the internet; 7979 is already loopback-bound in the bridge compose files, but the host firewall is the backstop. CrowdSec can ingest `cleanplex-nginx-access.log` from the container's `logs/` folder: it has client IP, method, path, status and user agent, and deliberately no query string or referrer (Plex tokens). Keep the host's default-deny inbound policy; use CrowdSec bouncers for repeat offenders, and rate-limit at the host/reverse proxy if you expose the UI.
+
+**Image hygiene.** Build from the pinned base images in `Dockerfile`, scan with Trivy/Grype in CI or locally (`trivy image ghcr.io/loukaniko85/cleanplex:latest`), and run `pip-audit` / `npm audit` on dependency changes. Avoid adding `--privileged`; never mount the Docker socket into this container.
 
 ## Web UI Pages
 
