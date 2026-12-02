@@ -7,6 +7,12 @@ services:
     image: ghcr.io/loukaniko85/cleanplex:gpu-latest
     environment:
       CLEANPLEX_INFERENCE_DEVICE: auto
+      # Passing a single GPU by UUID on a multi-GPU host is the known
+      # ffmpeg/NVDEC bug: CUDA compute works but cuvidGetDecoderCaps fails.
+      # Expose all GPUs, then constrain CUDA to one index if desired.
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
     deploy:
       resources:
         reservations:
