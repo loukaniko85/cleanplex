@@ -180,7 +180,7 @@ http {{
     # human might read. $uri is the path only.
     log_format cleanplex '$remote_addr - $remote_user [$time_local] '
                          '"$request_method $uri $server_protocol" $status $body_bytes_sent '
-                         '"$http_user_agent"';
+                         '"-" "$http_user_agent"';
     access_log {logs_dir}/cleanplex-nginx-access.log cleanplex;
     server_tokens off;
     # Under the data folder, so nginx also starts as an unprivileged user (a container) that

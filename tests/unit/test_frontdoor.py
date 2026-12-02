@@ -75,5 +75,6 @@ def test_nginx_logs_redact_query_strings_and_live_under_data(tmp_path):
     assert f"access_log {tmp_path / 'logs'}/cleanplex-nginx-access.log cleanplex;" in conf
     assert "log_format cleanplex" in conf
     assert "$request_method $uri" in conf
+    assert '"-" "$http_user_agent"' in conf
     assert "$request " not in conf
     assert "server_tokens off;" in conf
