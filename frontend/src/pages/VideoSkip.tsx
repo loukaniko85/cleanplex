@@ -821,7 +821,9 @@ export default function VideoSkip() {
                 <span className="text-[11px] text-muted">
                   {jsLoading && jsFilm?.plex_guid === f.plex_guid
                     ? 'fetching…'
-                    : f.segments ? `${f.segments} fear` : f.cached ? 'no scares' : f.matched ? 'matched' : f.checked ? 'no match' : 'not checked'}
+                    : f.segments
+                      ? `${f.segments} jump scare${f.segments === 1 ? '' : 's'}`
+                      : f.cached ? 'no scares' : f.matched ? 'matched' : f.checked ? 'no match' : 'not checked'}
                 </span>
               </button>
             ))}

@@ -55,7 +55,7 @@ def test_parse_movie_page_returns_empty_for_a_clean_film():
     assert wjs.parse_movie_page("<html><body>No jumpscares.</body></html>") == []
 
 
-def test_to_segments_builds_fear_skips_around_the_moment():
+def test_to_segments_builds_jumpscare_skips_around_the_moment():
     scares = [wjs.Jumpscare(start_ms=100_000, severity="high", timestamp="00:01:40")]
 
     segments = wjs.to_segments(scares)
@@ -64,7 +64,7 @@ def test_to_segments_builds_fear_skips_around_the_moment():
         {
             "start_ms": 100_000 - wjs.WINDOW_BEFORE_MS,
             "end_ms": 100_000 + wjs.WINDOW_AFTER_MS,
-            "category": "fear",
+            "category": "jumpscare",
             "severity": "high",
             "action": "skip",
             "channel": "both",

@@ -262,6 +262,7 @@ export const en = {
   cat_label_dispensable: 'Filler',
   cat_label_drugs: 'Drugs and alcohol',
   cat_label_fear: 'Frightening scenes',
+  cat_label_jumpscare: 'Jump scares',
   cat_label_language: 'Profanity',
   cat_label_nudity: 'Nudity',
   cat_label_sex: 'Sexual content',

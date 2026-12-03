@@ -90,7 +90,7 @@ async def test_library_check_runs_in_the_background(http_client):
     assert len(await db.get_segments_for_guid("film-1")) == 1
 
 
-async def test_fetch_jumpscares_applies_fear_segments(http_client):
+async def test_fetch_jumpscares_applies_jumpscare_segments(http_client):
     await _film()
     scares = [
         whenjumpscare.Jumpscare(start_ms=216_000, severity="low", timestamp="00:03:36"),
@@ -112,7 +112,7 @@ async def test_fetch_jumpscares_applies_fear_segments(http_client):
     )
 
     stored = await db.get_segments_for_guid("film-1")
-    assert {s["category"] for s in stored} == {"fear"}
+    assert {s["category"] for s in stored} == {"jumpscare"}
     assert {s["source"] for s in stored} == {"whenjumpscare:138843"}
     assert sorted(s["start_ms"] for s in stored) == [
         216_000 - whenjumpscare.WINDOW_BEFORE_MS,

@@ -19,6 +19,7 @@ async def test_preset_applies_a_starter_profile(http_client):
     assert levels["nudity"] == 4
     assert levels["sex"] == 4
     assert levels["fear"] == 3
+    assert levels["jumpscare"] == 3
 
 
 async def test_new_user_renders_at_the_inherited_defaults(http_client):

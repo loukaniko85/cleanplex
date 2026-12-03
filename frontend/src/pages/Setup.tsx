@@ -24,8 +24,8 @@ const PRESET_LEVELS: Record<Exclude<Preset, 'everything'>, Record<string, number
   nudity_language: { nudity: 4, sex: 4, language: 4 },
   nudity: { nudity: 4, sex: 4 },
 }
-const CATEGORIES = ['commercial', 'discrimination', 'dispensable', 'drugs', 'fear', 'language',
-  'nudity', 'sex', 'violence', 'other']
+const CATEGORIES = ['commercial', 'discrimination', 'dispensable', 'drugs', 'fear', 'jumpscare',
+  'language', 'nudity', 'sex', 'violence', 'other']
 
 export async function applyPreset(username: string, preset: Preset) {
   const name = encodeURIComponent(username)

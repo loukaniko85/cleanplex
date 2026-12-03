@@ -12,6 +12,7 @@ CATEGORIES = (
     "dispensable",
     "drugs",
     "fear",
+    "jumpscare",
     "language",
     "nudity",
     "sex",

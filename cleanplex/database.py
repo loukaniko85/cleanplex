@@ -750,6 +750,33 @@ async def init_db() -> None:
             "WHERE media_type != 'episode' AND COALESCE(show_guid, '') != ''"
         )
         await conn.commit()
+        # WhenJumpScare markers used to be imported as `fear`. They now have their own
+        # category so jump scares can be tuned separately from other frightening scenes.
+        # Move existing rows once, and seed each viewer's jumpscare level from the fear
+        # level they had already chosen so nobody's filtering silently loosens.
+        jumpscare_split = await (await conn.execute(
+            "SELECT 1 FROM settings WHERE key='jumpscare_category_split'"
+        )).fetchone()
+        if not jumpscare_split:
+            for table in ("segments", "removed_segments"):
+                await conn.execute(
+                    f"UPDATE {table} SET category='jumpscare' "
+                    "WHERE category='fear' "
+                    "AND (source LIKE 'whenjumpscare:%' OR labels='jumpscare')"
+                )
+            await conn.execute(
+                "INSERT INTO user_category_prefs(plex_username, category, level, action) "
+                "SELECT p.plex_username, 'jumpscare', p.level, p.action "
+                "FROM user_category_prefs p "
+                "WHERE p.category='fear' AND NOT EXISTS ("
+                "  SELECT 1 FROM user_category_prefs j "
+                "  WHERE j.plex_username=p.plex_username AND j.category='jumpscare'"
+                ")"
+            )
+            await conn.execute(
+                "INSERT INTO settings(key, value) VALUES('jumpscare_category_split', '1')"
+            )
+            await conn.commit()
         # Consolidate hayaa_content_keys into scan_jobs and removed_titles (#235) without rehashing.
         legacy_ck = await (await conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hayaa_content_keys'"
@@ -6060,7 +6087,7 @@ async def get_coverage_titles(limit: int = 50, offset: int = 0,
 
 
 async def search_jumpscare_films(query: str = "", limit: int = 20) -> list[dict]:
-    """Return films with a TMDB id, for the library-side jump-scare picker."""
+    """Return library films for the jump-scare picker; a TMDB id is not required."""
     capped = max(1, min(int(limit), 50))
     like = f"%{query.strip()}%"
     async with get_connection() as conn:

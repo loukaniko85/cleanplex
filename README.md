@@ -12,7 +12,7 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 - **VideoSkip Exchange** as a second source. Search the free exchange and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue is mirrored locally and refreshed every 24 hours.
 - **SkipDB.** Its daily dump adds intro, recap, outro and preview timings.
-- **WhenJumpScare.** Matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required — then applies human-timed fear markers. A rate-limited background sweep checks the library, verifies the matched title/year before applying, and caches matches and no-matches for seven days. The catalogue is never mirrored.
+- **WhenJumpScare.** Matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required — then applies human-timed jump-scare markers as their own `jumpscare` category. A rate-limited background sweep checks the library, verifies the matched title/year before applying, and caches matches and no-matches for seven days. The catalogue is never mirrored.
 - **Coverage page.** Every title's source state (local, imported, community, available, missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
 - **Watched import folder.** Drop `.skp` / `.edl` / `.mcf` / `.txt` files in one folder; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
 - **Priority scanning.** Currently and recently watched titles run first, then recently added ones. *Prioritise selected* on Coverage makes a manual choice win.
@@ -35,8 +35,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.9`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.9-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.6.0`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.6.0-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -78,7 +78,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.9`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.6.0`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -201,17 +201,17 @@ Cleanplex imports skip files but never exports its own detections as cutting lis
 
 ### Jump scares (films)
 
-WhenJumpScare publishes human-timed fear markers. Cleanplex:
+WhenJumpScare publishes human-timed jump-scare markers. Cleanplex:
 
 - Searches **WhenJumpScare's own title index**; a library TMDB id is optional, not required.
 - Accepts only an exact normalized title plus the same release year (or ±1 for metadata differences). Fuzzy results are rejected, because a wrong remake is worse than no match.
 - Verifies the movie page's title/year slug before applying anything.
-- Applies the markers as category `fear`, action skip, at one request per second.
+- Applies the markers as category `jumpscare`, action skip, at one request per second.
 - Starts a background sweep over the library when the **VideoSkip** page opens. Progress shows checked / matched / no-match / failed; the task continues server-side if the tab closes.
 - Caches both matches and no-matches for seven days. A film is skipped while its result is fresh.
-- Shows `N fear`, `no scares`, `no match`, `matched` or `not checked` in the picker. Selecting a film fetches it immediately; **Fetch missing** covers the visible list; **Check library** starts the whole sweep manually.
+- Shows `N jump scares`, `no scares`, `no match`, `matched` or `not checked` in the picker. Selecting a film fetches it immediately; **Fetch missing** covers the visible list; **Check library** starts the whole sweep manually.
 
-`fear` follows the viewer's profile level: Kids (3) and Teens (2) apply it; Adults (0) does not unless their level is raised.
+`jumpscare` has its own per-viewer level, separate from `fear`: Kids (3) and Teens (2) apply both minor and major scares (Teens only major), and Adults (0) apply neither unless their level is raised. Existing WhenJumpScare segments are migrated to the new category, and each viewer's `jumpscare` level is seeded from their previous `fear` level so filtering does not silently loosen.
 
 ## Detection and tuning
 

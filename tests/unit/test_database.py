@@ -457,6 +457,35 @@ async def test_init_db_backfills_existing_users():
     assert set(await db.get_user_category_prefs("alice")) == set(CATEGORIES)
 
 
+async def test_init_db_moves_legacy_whenjumpscare_segments_to_their_own_category():
+    await db.insert_segments_bulk(
+        "film-1", "The Conjuring",
+        [{"start_ms": 1000, "end_ms": 2000, "category": "fear",
+          "severity": "high", "action": "skip", "channel": "both"}],
+        "whenjumpscare:138843",
+    )
+    async with db.get_connection() as conn:
+        await conn.execute("DELETE FROM settings WHERE key='jumpscare_category_split'")
+        await conn.commit()
+
+    await db.init_db()
+
+    stored = await db.get_segments_for_guid("film-1")
+    assert [s["category"] for s in stored] == ["jumpscare"]
+
+
+async def test_init_db_seeds_jumpscare_level_from_the_legacy_fear_level():
+    await db.upsert_user_category_pref("alice", "fear", 1)
+    async with db.get_connection() as conn:
+        await conn.execute("DELETE FROM settings WHERE key='jumpscare_category_split'")
+        await conn.commit()
+
+    await db.init_db()
+
+    prefs = await db.get_user_category_prefs("alice")
+    assert prefs["jumpscare"] == {"level": 1, "action": ""}
+
+
 async def test_skip_event_range_with_no_matches_returns_empty():
     from datetime import datetime
 

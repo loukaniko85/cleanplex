@@ -178,7 +178,7 @@ export default function TitleSegments({
           <label>End <input value={manual.end} onChange={e => setManual(m => ({ ...m, end: e.target.value }))} className="mt-1 block w-24 rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200" /></label>
           <label>Category
             <select value={manual.category} onChange={e => setManual(m => ({ ...m, category: e.target.value }))} className="mt-1 block rounded border border-hayaa-border bg-hayaa-darker px-2 py-1 text-gray-200">
-              {['nudity','sex','violence','language','drugs','fear','discrimination','commercial','dispensable','other'].map(c => <option key={c} value={c}>{t(`cat_label_${c}` as never)}</option>)}
+              {['nudity','sex','violence','language','drugs','fear','jumpscare','discrimination','commercial','dispensable','other'].map(c => <option key={c} value={c}>{t(`cat_label_${c}` as never)}</option>)}
             </select>
           </label>
           <label>Action

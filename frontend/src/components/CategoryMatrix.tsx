@@ -48,6 +48,7 @@ const CATEGORY_KEYS: Record<string, TranslationKey> = {
   dispensable: 'cat_label_dispensable',
   drugs: 'cat_label_drugs',
   fear: 'cat_label_fear',
+  jumpscare: 'cat_label_jumpscare',
   language: 'cat_label_language',
   nudity: 'cat_label_nudity',
   sex: 'cat_label_sex',

@@ -140,12 +140,12 @@ def _match(text: str) -> list[Jumpscare]:
 
 
 def to_segments(scares: list[Jumpscare]) -> list[dict]:
-    """Convert jumpscares into normalized Cleanplex segments (fear, skip)."""
+    """Convert jumpscares into normalized Cleanplex segments (jumpscare, skip)."""
     return [
         {
             "start_ms": max(0, scare.start_ms - WINDOW_BEFORE_MS),
             "end_ms": scare.start_ms + WINDOW_AFTER_MS,
-            "category": "fear",
+            "category": "jumpscare",
             "severity": scare.severity,
             "action": "skip",
             "channel": "both",
