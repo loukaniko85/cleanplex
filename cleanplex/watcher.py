@@ -55,6 +55,10 @@ async def session_watcher_loop(get_config_fn, get_client_fn) -> None:
             # would otherwise suppress skips for unrelated playback.
             await filter_engine.reap({s.session_key for s in sessions}, client)
 
+            # The backstop keys by playback session id, which is not the session key
+            # reap clears. Drop entries for streams that ended so they cannot grow forever.
+            _reap_backstop({s.playback_session_id for s in sessions if s.playback_session_id})
+
             for session in sessions:
                 await _remember_client_control(session)
                 user_filter = await db.get_user_filter(session.user)
@@ -93,6 +97,14 @@ _backstopped: set[str] = set()
 # the proxy records a session at transcode start, Plex reports it a poll later.
 BACKSTOP_GRACE_S = 20
 _first_seen: dict[str, float] = {}
+
+
+def _reap_backstop(active_playback: set[str]) -> None:
+    """Forget backstop state for playback sessions that are no longer running."""
+    for sid in [k for k in _first_seen if k not in active_playback]:
+        del _first_seen[sid]
+    for sid in [k for k in _backstopped if k not in active_playback]:
+        _backstopped.discard(sid)
 
 
 async def _backstop(session, client) -> None:
@@ -211,7 +223,9 @@ async def _import_sidecar(item, version_id: int | None = None, file_path: str | 
             item.plex_guid, item.title, segments, source, version_id=version_id
         )
         events.publish("segments_changed", guid=item.plex_guid)
-        await db.update_scan_job_status(item.plex_guid, "completed", progress=100, version_id=version_id)
+        # "done" is the status the rest of the app reads (Browse, filtering state and
+        # the scan queue). "completed" left sidecar-imported titles looking pending.
+        await db.update_scan_job_status(item.plex_guid, "done", progress=1.0, version_id=version_id)
         logger.info(
             "Imported %d segment(s) for '%s' from %s — skipping ML scan",
             count, item.title, sidecar.name,
@@ -270,8 +284,8 @@ async def library_watcher_loop(get_config_fn, get_client_fn) -> None:
         try:
             client = get_client_fn()
             sections = await client.get_library_sections()
-            excluded = set(json.loads(await db.get_setting("excluded_library_ids", "[]")))
-            scan_ratings = set(json.loads(await db.get_setting("scan_ratings", "[]")))
+            excluded = set(await db.get_json_list_setting("excluded_library_ids"))
+            scan_ratings = set(await db.get_json_list_setting("scan_ratings"))
 
             for section in sections:
                 if section.section_id in excluded:

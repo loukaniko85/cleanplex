@@ -1045,6 +1045,16 @@ async def get_all_settings() -> dict[str, str]:
         return {row["key"]: row["value"] for row in rows}
 
 
+async def get_json_list_setting(key: str, default: str = "[]") -> list:
+    """Return a JSON-array setting, or [] when the stored value is missing or malformed."""
+    raw = await get_setting(key, default)
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return value if isinstance(value, list) else []
+
+
 async def get_setting(key: str, default: str = "") -> str:
     async with get_connection() as conn:
         row = await (await conn.execute("SELECT value FROM settings WHERE key=?", (key,))).fetchone()
@@ -4013,6 +4023,28 @@ async def get_queued_scan_jobs(limit: int | None = None, offset: int = 0) -> lis
         params = (limit, offset)
     async with get_connection() as conn:
         return [dict(r) for r in await conn.execute_fetchall(sql, params)]
+
+
+async def reset_scan_results() -> dict:
+    """Delete every segment and return every title to pending, keeping settings and history.
+
+    Used by the System page's maintenance action: the library listing, users, preferences,
+    feedback and skip history survive, so a full rescan needs no Plex re-sync.
+    """
+    async with get_connection() as conn:
+        segments = (await (await conn.execute("SELECT COUNT(*) FROM segments")).fetchone())[0]
+        await conn.execute("DELETE FROM segments")
+        await conn.execute(
+            "UPDATE title_versions SET status='pending', progress=0, started_at=NULL, "
+            "finished_at=NULL, error_msg=NULL, scan_version=0, queue_pos=NULL, force_scan=0, "
+            "hayaa_sync_state='pending'"
+        )
+        await conn.execute(
+            "UPDATE scan_jobs SET status='pending', progress=0, started_at=NULL, "
+            "finished_at=NULL, error_msg=NULL, scan_version=0, queue_pos=NULL, force_scan=0"
+        )
+        await conn.commit()
+    return {"segments_deleted": int(segments)}
 
 
 async def get_recent_scan_failures(limit: int = 5) -> list[dict]:

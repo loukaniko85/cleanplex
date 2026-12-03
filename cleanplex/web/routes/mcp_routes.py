@@ -11,6 +11,7 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from ... import __version__
 from ...logger import get_logger
 from ... import database as db
 import cleanplex.scanner as scan_mod
@@ -236,7 +237,7 @@ async def _dispatch(method: str, params: dict, request_id) -> dict | None:
         return _ok(request_id, {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "cleanplex", "version": "0.2.5"},
+            "serverInfo": {"name": "cleanplex", "version": __version__},
         })
 
     if method == "ping":

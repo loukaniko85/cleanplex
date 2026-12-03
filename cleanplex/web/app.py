@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .. import __version__
 from ..logger import get_logger
 from .routes.settings import router as settings_router
 from .routes.sessions import router as sessions_router
@@ -59,7 +60,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Cleanplex",
         description="Plex content filter service",
-        version="0.2.5",
+        version=__version__,
     )
 
     @app.exception_handler(Exception)

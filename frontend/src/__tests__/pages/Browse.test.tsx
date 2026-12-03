@@ -394,6 +394,13 @@ describe('Browse markers view (#207, #208)', () => {
     renderAt('/browse?title=g1&view=markers')
     await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith('/api/markers/titles/1'))
   })
+
+  it('keeps Sync outside the panel toggle button', async () => {
+    renderAt('/browse?title=g1&view=markers')
+    const sync = await screen.findByRole('button', { name: 'Sync' })
+    // A <button> inside a <button> is invalid HTML and made Sync toggle the panel.
+    expect(sync.closest('button')).toBe(sync)
+  })
 })
 
 describe('Browse live updates (#89)', () => {

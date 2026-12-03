@@ -23,6 +23,18 @@ async def _flagged_title():
     await db.insert_segment("g1", "Film", 334_000, 350_000, 0.9, "", "FEMALE_BREAST_EXPOSED", severity="high")
 
 
+def test_backstop_state_is_reaped_when_a_stream_ends():
+    watcher._backstopped.update({"ps1", "ps2"})
+    watcher._first_seen.update({"ps1": 1.0, "ps2": 2.0})
+
+    watcher._reap_backstop({"ps1"})
+
+    assert "ps1" in watcher._backstopped and "ps2" not in watcher._backstopped
+    assert "ps1" in watcher._first_seen and "ps2" not in watcher._first_seen
+    watcher._backstopped.clear()
+    watcher._first_seen.clear()
+
+
 async def test_proxy_session_round_trip_and_recency(setup_db):
     await db.save_proxy_session("s1", {"rating_key": "71455", "username": "kid", "client_id": "atv",
                                        "ranges": [(1, 2)], "spans": [(0, 10)], "removed": [3]})

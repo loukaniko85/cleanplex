@@ -628,16 +628,26 @@ export function TitleMarkerPanel({
 
   return (
     <div className={`border rounded-xl overflow-hidden transition-colors ${open ? 'border-hayaa-gold/30' : 'border-hayaa-border'}`}>
-      <button
-        onClick={handleToggle}
-        className="w-full flex items-center gap-3 px-3 py-2.5 bg-hayaa-dark hover:bg-white/5 transition-colors text-start"
-      >
-        {thumbSrc !== undefined && (
-          <Poster src={thumbSrc} alt="" className="w-16 h-9 flex-shrink-0" />
-        )}
-        <span className="flex-1 text-sm text-gray-200 truncate min-w-0">{displayLabel}</span>
-        {title.content_rating && <ContentRatingBadge rating={title.content_rating} />}
-        <MarkerCountBadge count={title.marker_count} />
+      {/* The sync action is a sibling of the toggle, not inside it: a button
+          cannot contain another button, and nesting also made Sync toggle the
+          panel while it started the request. */}
+      <div className="flex w-full items-center gap-3 bg-hayaa-dark px-3 py-2.5 transition-colors hover:bg-white/5">
+        <button
+          onClick={handleToggle}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-3 text-start"
+        >
+          {thumbSrc !== undefined && (
+            <Poster src={thumbSrc} alt="" className="w-16 h-9 flex-shrink-0" />
+          )}
+          <span className="flex-1 text-sm text-gray-200 truncate min-w-0">{displayLabel}</span>
+          {title.content_rating && <ContentRatingBadge rating={title.content_rating} />}
+          <MarkerCountBadge count={title.marker_count} />
+          {open
+            ? <ChevronDown size={15} className="text-muted flex-shrink-0" />
+            : <ChevronRight size={15} className="text-muted flex-shrink-0 rtl:-scale-x-100" />
+          }
+        </button>
         <button
           onClick={handleSync}
           disabled={syncing}
@@ -647,11 +657,7 @@ export function TitleMarkerPanel({
           <RefreshCw size={11} className={syncing ? 'animate-spin' : ''} />
           {t('markers_sync')}
         </button>
-        {open
-          ? <ChevronDown size={15} className="text-muted flex-shrink-0" />
-          : <ChevronRight size={15} className="text-muted flex-shrink-0 rtl:-scale-x-100" />
-        }
-      </button>
+      </div>
 
       {syncError && (
         <div className="px-4 py-2 bg-red-500/10 border-t border-red-500/20 text-red-400 text-xs flex items-center gap-1">

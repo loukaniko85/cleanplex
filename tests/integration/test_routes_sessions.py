@@ -140,6 +140,13 @@ async def test_filtering_state_says_rating_skipped_when_the_rating_is_not_scanne
     assert await _state_for(http_client, _active_session()) == "rating_skipped"
 
 
+async def test_filtering_state_survives_malformed_scope_settings(http_client):
+    await db.set_setting("excluded_library_ids", "not json")
+    await db.set_setting("scan_ratings", "not json")
+    await _title(status="pending")
+    assert await _state_for(http_client, _active_session()) == "not_scanned"
+
+
 async def test_filtering_state_reports_imported_skips_for_an_unscanned_title(http_client):
     await _title(status="pending")
     await db.insert_segment("g1", "Movie", 1000, 5000, labels="BUTTOCKS_EXPOSED")

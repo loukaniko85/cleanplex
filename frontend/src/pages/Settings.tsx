@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { toast } from '../components/Toast'
 import { CheckCircle2, XCircle, Loader2, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { UsersPanel } from './Users'
@@ -245,6 +246,9 @@ export default function SettingsPage() {
       setSavedForm(next)
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
+    } catch (e) {
+      // A rejected value (for example an empty numeric field) used to fail silently.
+      toast.error(e instanceof Error ? e.message : t('common_unknown_error'))
     } finally {
       setSaving(false)
     }
@@ -260,6 +264,8 @@ export default function SettingsPage() {
         plex_token: form.plex_token,
       })
       setTestResult(r)
+    } catch (e) {
+      setTestResult({ ok: false, message: e instanceof Error ? e.message : t('common_unknown_error') })
     } finally {
       setTesting(false)
     }
@@ -288,6 +294,8 @@ export default function SettingsPage() {
       await api.post('/api/scan/restart-scanner')
       setRestarted(true)
       setTimeout(() => setRestarted(false), 5000)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('common_unknown_error'))
     } finally {
       setRestarting(false)
     }

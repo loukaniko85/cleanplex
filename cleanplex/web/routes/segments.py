@@ -133,8 +133,8 @@ async def _requeue_changed_failures(failed: list[dict], plex_items: dict) -> int
     """Queue again the failed versions whose files changed or that failed long enough ago; return how many (#190, #233)."""
     if not failed:
         return 0
-    excluded = set(json.loads(await db.get_setting("excluded_library_ids", "[]")))
-    ratings = set(json.loads(await db.get_setting("scan_ratings", "[]")))
+    excluded = set(await db.get_json_list_setting("excluded_library_ids"))
+    ratings = set(await db.get_json_list_setting("scan_ratings"))
     now = time.time()
     candidates = [j for j in failed if j["plex_guid"] in plex_items and scan_mod.is_scan_eligible(j, excluded, ratings)]
     flags = await asyncio.to_thread(lambda: [
@@ -158,7 +158,7 @@ async def _requeue_changed_failures(failed: list[dict], plex_items: dict) -> int
 @router.post("/libraries/{library_id}/sync")
 async def sync_library(library_id: str):
     """Sync a library from Plex into DB. Returns count of new titles added."""
-    excluded = set(json.loads(await db.get_setting("excluded_library_ids", "[]")))
+    excluded = set(await db.get_json_list_setting("excluded_library_ids"))
     if library_id in excluded:
         return {"ok": False, "error": "Library is excluded from scanning"}
     try:

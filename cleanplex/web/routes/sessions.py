@@ -1,4 +1,3 @@
-import json
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException
@@ -68,9 +67,9 @@ async def _filtering_state(session, enabled: bool, prefs_cache: dict[str, dict])
         return "not_scanned"
     if job.get("ignored"):
         return "ignored"
-    if job.get("library_id") in set(json.loads(await db.get_setting("excluded_library_ids", "[]"))):
+    if job.get("library_id") in set(await db.get_json_list_setting("excluded_library_ids")):
         return "library_excluded"
-    if not rating_allowed(job.get("content_rating"), json.loads(await db.get_setting("scan_ratings", "[]"))):
+    if not rating_allowed(job.get("content_rating"), await db.get_json_list_setting("scan_ratings")):
         return "rating_skipped"
     return "not_scanned"
 

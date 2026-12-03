@@ -74,6 +74,7 @@ export default function System() {
   const [status, setStatus] = useState<SystemStatus | null>(null)
   const [busy, setBusy] = useState('')
   const [confirming, setConfirming] = useState('')
+  const [confirmReset, setConfirmReset] = useState<'' | 'scans' | 'models'>('')
   const [error, setError] = useState('')
   const alive = useRef(true)
 
@@ -116,12 +117,27 @@ export default function System() {
     }
   }
 
+  const resetData = async (kind: 'scans' | 'models') => {
+    setBusy(kind)
+    try {
+      await api.post(`/api/system/reset/${kind}`, { confirm: true })
+      toast.success(kind === 'scans' ? 'Scan results cleared; titles are pending again.' : 'Detection models deleted.')
+      setConfirmReset('')
+      await load(true)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : `Could not reset ${kind}.`)
+    } finally {
+      setBusy('')
+    }
+  }
+
   if (!status) return <p className="text-sm text-muted">{error || 'Loading system status…'}</p>
 
   const diskPct = status.disk.total ? Math.round((status.disk.used / status.disk.total) * 100) : 0
   const diskLow = status.disk.total > 0 && status.disk.free / status.disk.total < 0.05
   const memPct = status.memory?.total ? Math.round((status.memory.used / status.memory.total) * 100) : null
   const hwaccels = status.ffmpeg.hwaccels
+  const scansRunning = status.queue.scanning > 0
 
   return (
     <div className="space-y-6">
@@ -248,6 +264,71 @@ export default function System() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80">
+        <div className="border-b border-hayaa-border px-4 py-3">
+          <p className="text-sm font-medium text-gray-200">Maintenance</p>
+          <p className="mt-0.5 text-[11px] text-faint">Actions here delete data and cannot be undone.</p>
+        </div>
+        <ul className="divide-y divide-hayaa-border/60">
+          <li className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="text-gray-200">Scan results</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Delete every segment and set all titles back to pending. Settings, users and skip history are kept.
+              </p>
+            </div>
+            {confirmReset === 'scans' ? (
+              <span className="flex items-center gap-1.5">
+                <button onClick={() => resetData('scans')} disabled={busy === 'scans'} className="btn-danger text-xs">
+                  <Trash2 size={12} /> {busy === 'scans' ? 'Clearing…' : 'Confirm reset'}
+                </button>
+                <button onClick={() => setConfirmReset('')} className="btn-outline text-xs">Cancel</button>
+              </span>
+            ) : (
+              <button
+                onClick={() => setConfirmReset('scans')}
+                disabled={scansRunning}
+                title={scansRunning ? 'Stop the running scans first' : undefined}
+                className="btn-outline text-xs disabled:opacity-40"
+              >
+                <Trash2 size={12} /> Reset scans
+              </button>
+            )}
+          </li>
+          <li className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="text-gray-200">Detection models</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Remove downloaded NudeNet 640m and SigLIP weights. They download again on the next scan;
+                the bundled 320n model is untouched.
+              </p>
+            </div>
+            {confirmReset === 'models' ? (
+              <span className="flex items-center gap-1.5">
+                <button onClick={() => resetData('models')} disabled={busy === 'models'} className="btn-danger text-xs">
+                  <Trash2 size={12} /> {busy === 'models' ? 'Deleting…' : 'Confirm delete'}
+                </button>
+                <button onClick={() => setConfirmReset('')} className="btn-outline text-xs">Cancel</button>
+              </span>
+            ) : (
+              <button
+                onClick={() => setConfirmReset('models')}
+                disabled={scansRunning}
+                title={scansRunning ? 'Stop the running scans first' : undefined}
+                className="btn-outline text-xs disabled:opacity-40"
+              >
+                <Trash2 size={12} /> Delete models
+              </button>
+            )}
+          </li>
+        </ul>
+        {scansRunning && (
+          <p className="border-t border-hayaa-border px-4 py-2 text-xs text-yellow-400">
+            A scan is running. Wait for it to finish before resetting scan data or deleting models.
+          </p>
+        )}
       </section>
 
       {error && <p className="text-sm text-red-400">{error}</p>}

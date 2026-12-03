@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import database as db
-from . import ort_runtime
+from . import events, ort_runtime
 from .paths import data_dir, data_path
 
 CACHE_DIRS = {
@@ -151,6 +151,14 @@ async def status(refresh: bool = False) -> dict:
     }
 
 
+async def _reset_dirs(names: tuple[str, ...]) -> None:
+    """Empty and recreate cache directories without reporting sizes after each one."""
+    for name in names:
+        path = data_path(CACHE_DIRS[name])
+        await asyncio.to_thread(shutil.rmtree, path, True)
+        path.mkdir(parents=True, exist_ok=True)
+
+
 async def clear_cache(kind: str) -> dict:
     """Delete one cache directory's contents; models are never cleared."""
     global _cache_usage
@@ -161,3 +169,34 @@ async def clear_cache(kind: str) -> dict:
     path.mkdir(parents=True, exist_ok=True)
     _cache_usage = None
     return await cache_usage(force=True)
+
+
+async def reset_scans() -> dict:
+    """Delete every segment, return titles to pending and rebuild the scan queue."""
+    global _cache_usage
+    from . import scanner
+
+    counts = await db.reset_scan_results()
+    # Thumbnails, clips and hover previews are derived from the deleted segments.
+    await _reset_dirs(("thumbnails", "previews", "hover"))
+    _cache_usage = None
+    await scanner.rebuild_queue()
+    # Every open Browse/segments view is now stale.
+    events.publish("segments_changed", guid="")
+    events.publish("titles_changed", library_id="")
+    events.publish("scanner_changed")
+    return {**counts, "cache": await cache_usage(force=True)}
+
+
+async def reset_models() -> dict:
+    """Delete downloaded detection models; the next scan downloads them again."""
+    global _cache_usage
+    from . import scanner, siglip_detector
+
+    scanner.release_models_now()
+    siglip_detector.release_thread_sessions()
+    path = data_path("models")
+    await asyncio.to_thread(shutil.rmtree, path, True)
+    path.mkdir(parents=True, exist_ok=True)
+    _cache_usage = None
+    return {"cache": await cache_usage(force=True)}

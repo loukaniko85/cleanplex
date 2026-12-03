@@ -77,7 +77,8 @@ def _mock_db(mock_db, segments, prefs=None):
 @pytest.fixture(autouse=True)
 def reset_filter_state():
     """Clear global filter state before each test to prevent cross-test bleed."""
-    states = (fe._recently_skipped, fe._seek_backoff_until, fe._muted_sessions, fe._pending_verification)
+    states = (fe._recently_skipped, fe._seek_backoff_until, fe._muted_sessions,
+              fe._pending_verification, fe._verification_failures)
     for state in states:
         state.clear()
     yield
@@ -337,6 +338,7 @@ async def test_reap_lets_reused_session_key_skip_again():
 async def test_reap_restores_volume_for_session_that_ended_muted():
     client = _make_client()
     fe._muted_sessions["sess-1"] = {
+        "start_ms": 40000,
         "end_ms": 50000,
         "restore_to": 80,
         "client_identifier": "client-abc",
@@ -369,6 +371,7 @@ async def test_mute_restores_volume_once_past_segment():
     session = _session(position_ms=45000, volume=70)
     client = _make_client()
     fe._muted_sessions["sess-1"] = {
+        "start_ms": 30000,
         "end_ms": 40000,
         "restore_to": 70,
         "client_identifier": "client-abc",
@@ -381,6 +384,59 @@ async def test_mute_restores_volume_once_past_segment():
         await fe.process(session, client)
 
     client.set_volume.assert_awaited_once_with("client-abc", 70, "192.168.1.10", 32500)
+    assert "sess-1" not in fe._muted_sessions
+
+
+async def test_a_viewer_who_muted_their_own_client_stays_muted_after_a_segment():
+    session = _session(position_ms=35000, volume=0)
+    client = _make_client()
+
+    with patch("cleanplex.filter_engine.db") as mock_db:
+        _mock_db(mock_db, _segs(30000, 40000, action="mute", category="language"))
+        await fe.process(session, client, pre_buffer_ms=0, post_buffer_ms=0)
+
+    assert fe._muted_sessions["sess-1"]["restore_to"] == 0
+
+
+async def test_seeking_back_before_the_mute_restores_volume():
+    session = _session(position_ms=5000, volume=70)
+    client = _make_client()
+    fe._muted_sessions["sess-1"] = {
+        "start_ms": 30000,
+        "end_ms": 40000,
+        "restore_to": 70,
+        "client_identifier": "client-abc",
+        "client_address": "192.168.1.10",
+        "client_port": 32500,
+    }
+
+    with patch("cleanplex.filter_engine.db") as mock_db:
+        _mock_db(mock_db, [])
+        await fe.process(session, client)
+
+    client.set_volume.assert_awaited_once_with("client-abc", 70, "192.168.1.10", 32500)
+    assert "sess-1" not in fe._muted_sessions
+
+
+async def test_a_failed_restore_is_retried_instead_of_left_muted():
+    session = _session(position_ms=45000, volume=70)
+    client = _make_client(volume_result=False)
+    fe._muted_sessions["sess-1"] = {
+        "start_ms": 30000,
+        "end_ms": 40000,
+        "restore_to": 70,
+        "client_identifier": "client-abc",
+        "client_address": "192.168.1.10",
+        "client_port": 32500,
+    }
+
+    with patch("cleanplex.filter_engine.db") as mock_db:
+        _mock_db(mock_db, [])
+        await fe.process(session, client)
+
+    assert "sess-1" in fe._muted_sessions
+    client.set_volume.return_value = True
+    await fe._restore_expired_mute(session, client, session.position_ms)
     assert "sess-1" not in fe._muted_sessions
 
 
@@ -566,10 +622,42 @@ async def test_verification_tolerates_keyframe_snapping():
 
 async def test_verification_state_is_reaped_with_the_session():
     fe._pending_verification["gone"] = {"target_ms": 1, "category": "", "latency_ms": 0}
+    fe._verification_failures["gone"] = 1
 
     await fe.reap(set())
 
     assert fe._pending_verification == {}
+    assert fe._verification_failures == {}
+
+
+async def test_a_second_failed_verification_backs_off_instead_of_looping():
+    client = _make_client()
+    session = _session(position_ms=10000)
+
+    for _ in range(2):
+        fe._pending_verification["sess-1"] = {
+            "target_ms": 30000, "category": "nudity", "segment_id": None, "latency_ms": 5,
+        }
+        with patch("cleanplex.filter_engine.db") as mock_db:
+            _mock_db(mock_db, [])
+            await fe.process(session, client)
+
+    assert fe._seek_backoff_until["sess-1"] > time.time()
+
+
+async def test_a_verified_seek_clears_the_failure_count():
+    client = _make_client()
+    fe._verification_failures["sess-1"] = 1
+    fe._pending_verification["sess-1"] = {
+        "target_ms": 30000, "category": "nudity", "segment_id": None, "latency_ms": 5,
+    }
+    session = _session(position_ms=31000)
+
+    with patch("cleanplex.filter_engine.db") as mock_db:
+        _mock_db(mock_db, [])
+        await fe.process(session, client)
+
+    assert "sess-1" not in fe._verification_failures
 
 
 # ── Language-aware matching (issue #73) ────────────────────────────────────────

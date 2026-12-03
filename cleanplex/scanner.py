@@ -93,6 +93,13 @@ def release_idle_models(now: float | None = None) -> bool:
     return True
 
 
+def release_models_now() -> None:
+    """Drop every cached detector session so deleted model files are not reused."""
+    if _inference_pool is None:
+        return
+    _replace_inference_pool(_inference_pool_size or 2)
+
+
 def _replace_inference_pool(size: int | None) -> None:
     """Swap in a pool of *size* threads (None: none), letting the old one wind down."""
     global _inference_pool, _inference_pool_size, _pool_used
@@ -344,6 +351,14 @@ async def enqueue_versions(version_ids: list[int]) -> None:
         await _notify_workers()
 
 
+def _rating_key_int(job: dict) -> int:
+    """Sort key for a Plex rating key, tolerating a missing or non-numeric value."""
+    try:
+        return int(job.get("rating_key") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _priority_order(jobs: list[dict]) -> list[dict]:
     """Order jobs for the queue: movies newest first, then TV grouped by show.
 
@@ -355,17 +370,17 @@ def _priority_order(jobs: list[dict]) -> list[dict]:
 
     movies = [j for j in jobs if j.get("media_type") != "episode"]
     episodes = [j for j in jobs if j.get("media_type") == "episode"]
-    movies.sort(key=lambda j: int(j.get("rating_key") or 0), reverse=True)
+    movies.sort(key=_rating_key_int, reverse=True)
 
     show_buckets: dict[str, list[dict]] = defaultdict(list)
     for ep in episodes:
         key = ep.get("show_guid") or ep.get("title", "").split(" – ")[0]
         show_buckets[key].append(ep)
     for bucket in show_buckets.values():
-        bucket.sort(key=lambda j: int(j.get("rating_key") or 0))
+        bucket.sort(key=_rating_key_int)
     ordered_shows = sorted(
         show_buckets.values(),
-        key=lambda eps: max(int(j.get("rating_key") or 0) for j in eps),
+        key=lambda eps: max(_rating_key_int(j) for j in eps),
         reverse=True,
     )
     return movies + [ep for eps in ordered_shows for ep in eps]
@@ -373,9 +388,8 @@ def _priority_order(jobs: list[dict]) -> list[dict]:
 
 async def _queueable_jobs(jobs: list[dict]) -> list[dict]:
     """The jobs that belong in the queue: eligible ones, plus force-scan jobs (which bypass the gates)."""
-    import json as _json
-    excluded_library_ids = set(_json.loads(await db.get_setting("excluded_library_ids", "[]")))
-    scan_ratings_set = set(_json.loads(await db.get_setting("scan_ratings", "[]")))
+    excluded_library_ids = set(await db.get_json_list_setting("excluded_library_ids"))
+    scan_ratings_set = set(await db.get_json_list_setting("scan_ratings"))
     return [
         j for j in jobs
         if (j.get("force_scan") and not j.get("ignored"))
@@ -786,8 +800,7 @@ async def scan_video(plex_guid: str, config, version_id: int | None = None) -> N
 
     if not is_force_scan:
         # Check if the title's library is excluded from scanning.
-        import json as _json
-        excluded_library_ids = set(_json.loads(await db.get_setting("excluded_library_ids", "[]")))
+        excluded_library_ids = set(await db.get_json_list_setting("excluded_library_ids"))
         if job.get("library_id") in excluded_library_ids:
             logger.info(
                 "Skipping %s: library '%s' is excluded from scanning",

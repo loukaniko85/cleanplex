@@ -219,8 +219,8 @@ async def bulk_rescan(body: BulkRescanRequest):
     candidates = await db.get_rescan_candidates(
         body.scope, scan_mod.SCAN_VERSION, body.library_id, f"{body.before} 00:00:00" if body.before else None
     )
-    excluded = set(json.loads(await db.get_setting("excluded_library_ids", "[]")))
-    ratings = set(json.loads(await db.get_setting("scan_ratings", "[]")))
+    excluded = set(await db.get_json_list_setting("excluded_library_ids"))
+    ratings = set(await db.get_json_list_setting("scan_ratings"))
     vids = [j["version_id"] for j in candidates if j.get("version_id") and j["version_id"] not in {0}]
     missing: set[int] = set()
     missing_guids: set[str] = set()
@@ -291,8 +291,8 @@ async def scan_library(library_id: str, body: ScanLibraryRequest):
     # Scan now and Scan tonight queue the same titles: never ignored ones, never a rating or
     # library the scan settings leave out (#212, #215). Scan now only skips the scan window.
     # Scan now on a single title (POST /title) still forces any title.
-    excluded_library_ids = set(json.loads(await db.get_setting("excluded_library_ids", "[]")))
-    scan_ratings_set = set(json.loads(await db.get_setting("scan_ratings", "[]")))
+    excluded_library_ids = set(await db.get_json_list_setting("excluded_library_ids"))
+    scan_ratings_set = set(await db.get_json_list_setting("scan_ratings"))
 
     todo = [j for j in jobs if j["status"] in ("pending", "failed")]
     chosen = [j for j in todo if scan_mod.is_scan_eligible(j, excluded_library_ids, scan_ratings_set)]

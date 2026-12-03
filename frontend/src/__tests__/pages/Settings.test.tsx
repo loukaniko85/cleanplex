@@ -14,7 +14,13 @@ vi.mock('../../api/client', () => ({
   },
 }))
 
+vi.mock('../../components/Toast', () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+  Toaster: () => null,
+}))
+
 import { api } from '../../api/client'
+import { toast } from '../../components/Toast'
 const mockApi = api as {
   get: ReturnType<typeof vi.fn>
   post: ReturnType<typeof vi.fn>
@@ -138,6 +144,22 @@ describe('Settings sections', () => {
 
     expect(screen.getByText('Enable SigLIP fallback')).toBeInTheDocument()
     expect(screen.queryByDisplayValue('http://plex:32400')).not.toBeInTheDocument()
+  })
+
+  it('shows the server error when saving is rejected', async () => {
+    mockApi.put.mockRejectedValue(new Error('422 Fill in every numeric field'))
+    renderSettings()
+    await waitFor(() => screen.getByDisplayValue('http://plex:32400'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Detection & Performance' }))
+    fireEvent.click(screen.getByLabelText('Enable SigLIP fallback'))
+    fireEvent.click(screen.getByRole('button', { name: /Save Settings/ }))
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        expect.stringContaining('Fill in every numeric field'),
+      ),
+    )
   })
 
   it('saves the SigLIP toggle with the other settings', async () => {

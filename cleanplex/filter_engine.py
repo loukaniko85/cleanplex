@@ -22,6 +22,9 @@ _seek_backoff_until: dict[str, float] = {}
 _muted_sessions: dict[str, dict] = {}
 # Seeks awaiting confirmation that playback actually moved: {session_key: {...}}
 _pending_verification: dict[str, dict] = {}
+# Consecutive seeks that were acknowledged but did not move playback. After the
+# second one the session is backed off instead of re-seeking every poll forever.
+_verification_failures: dict[str, int] = {}
 
 # A client can land slightly short of the requested offset (keyframe snapping), so
 # verification allows this much shortfall before calling the seek a failure.
@@ -61,7 +64,8 @@ async def reap(active_session_keys: set[str], client: PlexClient | None = None) 
             except Exception as exc:
                 logger.warning("Failed to restore volume for ended session %s: %s", key, exc)
 
-    for state in (_recently_skipped, _seek_backoff_until, _muted_sessions, _pending_verification):
+    for state in (_recently_skipped, _seek_backoff_until, _muted_sessions,
+                  _pending_verification, _verification_failures):
         for key in [k for k in state if k not in active_session_keys]:
             del state[key]
 
@@ -217,7 +221,15 @@ async def verify_pending_seek(session: ActiveSession, client: PlexClient) -> Non
         return
 
     if session.position_ms >= pending["target_ms"] - _VERIFY_TOLERANCE_MS:
+        _verification_failures.pop(session.session_key, None)
         return
+
+    failures = _verification_failures.get(session.session_key, 0) + 1
+    _verification_failures[session.session_key] = failures
+    if failures >= 2:
+        # The immediate retry (after forgetting the transport) also failed. Stop
+        # hammering the client every poll; try again after a pause.
+        _seek_backoff_until[session.session_key] = time.time() + 30
 
     logger.warning(
         "Seek on client %s reported success but position is still %dms (expected >= %dms)",
@@ -305,7 +317,9 @@ async def _apply_mute(session: ActiveSession, client: PlexClient, seg: dict) -> 
     """Mute for the duration of the segment, remembering the level to restore."""
     if session.session_key in _muted_sessions:
         return
-    restore_to = session.volume if session.volume is not None and session.volume > 0 else 100
+    # 0 is a real volume (the viewer muted their own client); restoring it to 100
+    # after the segment would blast sound at someone who deliberately silenced it.
+    restore_to = session.volume if session.volume is not None else 100
     logger.info(
         "Muting [%s] for user '%s' until %dms (category=%s)",
         session.full_title,
@@ -321,6 +335,7 @@ async def _apply_mute(session: ActiveSession, client: PlexClient, seg: dict) -> 
         session.client_port,
     ):
         _muted_sessions[session.session_key] = {
+            "start_ms": seg["start_ms"],
             "end_ms": seg["end_ms"],
             "restore_to": restore_to,
             "client_identifier": session.client_identifier,
@@ -350,14 +365,22 @@ async def _apply_mute(session: ActiveSession, client: PlexClient, seg: dict) -> 
 
 
 async def _restore_expired_mute(session: ActiveSession, client: PlexClient, pos: int) -> None:
-    """Restore volume once playback has passed the muted segment."""
+    """Restore volume once playback leaves the muted segment, in either direction."""
     muted = _muted_sessions.get(session.session_key)
-    if not muted or pos <= muted["end_ms"]:
+    if not muted:
         return
-    await client.set_volume(
+    # Past the end, or seeked back before the start: either way the mute no longer
+    # covers what is playing. Only waiting for pos > end left a seek backwards silent.
+    if muted["start_ms"] <= pos <= muted["end_ms"]:
+        return
+    if await client.set_volume(
         session.client_identifier,
         muted["restore_to"],
         session.client_address,
         session.client_port,
-    )
-    del _muted_sessions[session.session_key]
+    ):
+        del _muted_sessions[session.session_key]
+    else:
+        # Keep the entry so the next poll retries; dropping it would leave the
+        # viewer muted for the rest of playback.
+        logger.warning("Could not restore volume for session %s; will retry", session.session_key)
