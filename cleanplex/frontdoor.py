@@ -205,6 +205,15 @@ http {{
         {_LAN_PATTERN} "";
         default $remote_addr;
     }}
+    # LAN viewers may use plain HTTP; remote viewers are forced to TLS.
+    map $remote_addr $cleanplex_is_private {{
+        {_LAN_PATTERN} 1;
+        default 0;
+    }}
+    map "$scheme:$cleanplex_is_private" $cleanplex_force_https {{
+        "http:0" 1;
+        default  0;
+    }}
     map $http_upgrade $cleanplex_connection {{
         default upgrade;
         ""      "";
@@ -229,6 +238,13 @@ http {{
         set_real_ip_from 127.0.0.1;
         real_ip_header proxy_protocol;
 
+        # Remote plain HTTP is redirected to the same host over TLS. The
+        # certificate is Plex's *.plex.direct certificate, so clients must use
+        # the plex.direct hostname rather than the public IP literal.
+        if ($cleanplex_force_https) {{
+            return 308 https://$http_host$request_uri;
+        }}
+
         # Per-IP connection cap, including media streams. A normal client uses a
         # handful; this stops a single host opening hundreds of sockets.
         limit_conn cleanplex_conn 50;
@@ -237,6 +253,8 @@ http {{
         add_header X-Content-Type-Options nosniff always;
         add_header X-Frame-Options DENY always;
         add_header Referrer-Policy no-referrer always;
+        # HTTPS is the only external transport; browsers should not downgrade.
+        add_header Strict-Transport-Security "max-age=31536000" always;
         proxy_http_version 1.1;
         proxy_buffering off;
         proxy_request_buffering off;

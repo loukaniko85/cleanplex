@@ -34,8 +34,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.4`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.4-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.5`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.5-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -77,7 +77,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.4`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.5`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -146,6 +146,8 @@ Settings → **Stream Filtering**:
 | Plex Relay / DLNA | off | Both bypass the front door; keep them off for filtered viewers |
 
 Limits: the viewer sees a shortened timeline; scrub-bar preview thumbnails are not filtered; downloads made before the front door are unfiltered.
+
+**HTTPS only from outside.** A public client that reaches the front door over plain HTTP gets a `308` redirect to the same host over TLS, and the TLS response sends HSTS. LAN clients may keep using HTTP. Use the Plex `*.plex.direct` hostname, not the public IP literal, so the certificate validates; the redirect preserves the port in `Host`, including a manual public port.
 
 ### Custom rules and default limits
 

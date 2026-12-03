@@ -77,6 +77,13 @@ def test_nginx_config_keeps_the_safety_rules():
     assert "limit_conn cleanplex_conn 50;" in conf
     assert "include /tmp/custom/http/*.conf;" in conf
     assert "include /tmp/custom/server/*.conf;" in conf
+    # Remote plain HTTP is redirected; LAN HTTP is left alone.
+    assert "map $remote_addr $cleanplex_is_private" in conf
+    assert 'map "$scheme:$cleanplex_is_private" $cleanplex_force_https' in conf
+    assert '"http:0" 1;' in conf
+    assert "if ($cleanplex_force_https)" in conf
+    assert "return 308 https://$http_host$request_uri;" in conf
+    assert 'Strict-Transport-Security "max-age=31536000"' in conf
 
 
 def test_custom_rules_use_the_configured_directory(tmp_path):
