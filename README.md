@@ -34,8 +34,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.3`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.3-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.4`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.4-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -77,7 +77,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.3`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.4`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -146,6 +146,34 @@ Settings → **Stream Filtering**:
 | Plex Relay / DLNA | off | Both bypass the front door; keep them off for filtered viewers |
 
 Limits: the viewer sees a shortened timeline; scrub-bar preview thumbnails are not filtered; downloads made before the front door are unfiltered.
+
+### Custom rules and default limits
+
+The generated config is rewritten on start and when Plex renews its certificate, so edits to `nginx.conf` do not survive. Persistent rules go in:
+
+- `frontdoor/custom/http/*.conf` — `http` scope: zones, maps, upstreams.
+- `frontdoor/custom/server/*.conf` — front-door `server` scope: `allow`/`deny`, extra locations, an inline CrowdSec nginx bouncer.
+
+Both directories are created on first start. An example:
+
+```nginx
+# frontdoor/custom/server/10-monitoring.conf
+location = /identity {
+    allow 192.0.2.10;
+    deny all;
+    proxy_pass http://cleanplex_plex;
+}
+```
+
+Do not redefine `location /` or reuse an existing `limit_req_zone` name; nginx will reject the duplicate.
+
+The defaults already applied are:
+
+- **50 concurrent connections per client IP** (`limit_conn`), including media.
+- **50 requests/s with a 200-request burst** on the UI/API path (`location /`). Media paths are not request-limited, because players legitimately fetch segments in bursts during a seek.
+- Excess returns **429**, not a dropped connection.
+
+This is flood protection, not a WAF. For inline blocking, use the custom server hook with the CrowdSec nginx bouncer or an AppSec proxy.
 
 ## Skip sources and imports
 
@@ -244,6 +272,10 @@ labels:
 ```
 
 Use `crowdsecurity/nginx` or your existing nginx parser. The log is nginx combined format; query strings are stripped so `X-Plex-Token` never reaches CrowdSec.
+
+**A CrowdSec agent on another proxy does not cover 32400.** If SWAG (or another reverse proxy) handles 80/443 and Plex is port-forwarded separately on 32400, the SWAG agent only sees 80/443. Add the Cleanplex access log to the same CrowdSec agent, or run a second agent for the Plex forward, and make sure the bouncer applies to the published 32400 path.
+
+**Keep Plex patched.** The front door narrows what is exposed, but it proxies Plex's API; it does not fix Plex vulnerabilities. Treat Plex updates as part of the security boundary.
 
 **Container hardening.** The compose files drop all capabilities except `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`, set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and log size. The host-network variant adds only `NET_ADMIN` for the redirect. Never use `--privileged` or mount the Docker socket.
 

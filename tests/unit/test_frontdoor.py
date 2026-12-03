@@ -70,9 +70,41 @@ def test_nginx_config_keeps_the_safety_rules():
     assert "proxy_set_header X-Forwarded-Proto $scheme;" in conf
     # auth_request locations do not inherit the server-level proxy_set_header directives.
     assert conf.count("proxy_set_header X-Forwarded-For $cleanplex_xff;") == 3
+    # Default flood protection and the persistent local-rule hooks.
+    assert "limit_req_zone $binary_remote_addr zone=cleanplex_req:10m rate=50r/s;" in conf
+    assert "limit_conn_zone $binary_remote_addr zone=cleanplex_conn:10m;" in conf
+    assert "limit_req zone=cleanplex_req burst=200 nodelay;" in conf
+    assert "limit_conn cleanplex_conn 50;" in conf
+    assert "include /tmp/custom/http/*.conf;" in conf
+    assert "include /tmp/custom/server/*.conf;" in conf
+
+
+def test_custom_rules_use_the_configured_directory(tmp_path):
+    conf = frontdoor.render_nginx_conf(
+        Path("/c.pem"), Path("/k.pem"), custom_dir=tmp_path / "frontdoor" / "custom",
+    )
+    assert f"include {tmp_path}/frontdoor/custom/http/*.conf;" in conf
+    assert f"include {tmp_path}/frontdoor/custom/server/*.conf;" in conf
 
 
 
+
+
+def test_write_frontdoor_creates_persistent_custom_rule_directories(tmp_path, monkeypatch):
+    p12 = tmp_path / "cert-v2.p12"
+    p12.write_bytes(b"x")
+    monkeypatch.setattr(frontdoor, "find_plex_paths", lambda: frontdoor.PlexPaths(p12, "MID"))
+    monkeypatch.setattr(
+        frontdoor, "extract_certificate",
+        lambda paths, out: (tmp_path / "cert.pem", tmp_path / "key.pem"),
+    )
+
+    conf = frontdoor.write_frontdoor(tmp_path)
+
+    assert (tmp_path / "frontdoor/custom/http").is_dir()
+    assert (tmp_path / "frontdoor/custom/server").is_dir()
+    text = conf.read_text(encoding="utf-8")
+    assert "include " in text and "/custom/http/*.conf" in text
 
 
 def test_nginx_logs_redact_query_strings_and_live_under_data(tmp_path):
