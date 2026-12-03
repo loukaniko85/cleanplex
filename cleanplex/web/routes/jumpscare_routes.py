@@ -26,6 +26,16 @@ def _runtime_warning(segments: list[dict], duration_ms: int) -> str | None:
     return None
 
 
+@router.get("/library")
+async def library(q: str = "", limit: int = 20):
+    """Search library films that can be looked up on WhenJumpScare.
+
+    The UI uses this instead of asking for a raw Cleanplex GUID. Titles without
+    a TMDB id are omitted; they need a Plex library sync first.
+    """
+    return {"films": await db.search_jumpscare_films(q, limit)}
+
+
 @router.post("/title/{plex_guid:path}")
 async def fetch_jumpscares(plex_guid: str):
     """Fetch and apply WhenJumpScare's fear timestamps for one film.

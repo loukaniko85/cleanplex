@@ -38,6 +38,8 @@ class SettingsPayload(BaseModel):
     excluded_library_ids: str | None = None
     scan_ratings: str | None = None
     scan_labels: str | None = None
+    # Folder under CLEANPLEX_IMPORT_ROOT watched for .skp/.edl/.mcf/.txt files.
+    import_watch_dir: str | None = None
     profanity_wordlist: str | None = None
     # Validated here because a bad value would otherwise only surface as a scan
     # failure in Config.load(), long after the user pressed Save.

@@ -577,6 +577,8 @@ DEFAULT_SETTINGS = {
     "excluded_library_ids": "[]",
     "scan_ratings": "[]",  # empty = scan all ratings
     "scan_labels": "[\"FEMALE_BREAST_EXPOSED\",\"FEMALE_GENITALIA_EXPOSED\",\"MALE_GENITALIA_EXPOSED\",\"ANUS_EXPOSED\",\"BUTTOCKS_EXPOSED\"]",
+    # Empty = watched import disabled. Must resolve inside CLEANPLEX_IMPORT_ROOT.
+    "import_watch_dir": "",
     "nudenet_model": "320n",
     # Empty means "use subtitle_scanner.DEFAULT_WORDLIST"; a JSON array overrides it.
     "profanity_wordlist": "",
@@ -5993,6 +5995,34 @@ async def get_coverage_titles(limit: int = 50, offset: int = 0,
     async with get_connection() as conn:
         rows = await (await conn.execute(sql, params)).fetchall()
     return [dict(row) for row in rows]
+
+
+async def search_jumpscare_films(query: str = "", limit: int = 20) -> list[dict]:
+    """Return films with a TMDB id, for the library-side jump-scare picker."""
+    capped = max(1, min(int(limit), 50))
+    like = f"%{query.strip()}%"
+    async with get_connection() as conn:
+        rows = await conn.execute_fetchall(
+            """
+            SELECT j.plex_guid, j.title, j.year, j.tmdb_id, j.library_title,
+                   CASE WHEN EXISTS(
+                       SELECT 1 FROM whenjumpscare_cache w WHERE w.tmdb_id=j.tmdb_id
+                   ) THEN 1 ELSE 0 END AS cached,
+                   (SELECT COUNT(*) FROM segments s
+                    WHERE s.plex_guid=j.plex_guid
+                      AND s.source LIKE 'whenjumpscare:%'
+                      AND COALESCE(s.false_positive,0)=0) AS segments
+            FROM scan_jobs j
+            WHERE COALESCE(j.ignored,0)=0
+              AND COALESCE(j.media_type,'movie') != 'episode'
+              AND COALESCE(j.tmdb_id,'') != ''
+              AND (? = '%%' OR j.title LIKE ? COLLATE NOCASE)
+            ORDER BY j.title COLLATE NOCASE
+            LIMIT ?
+            """,
+            (like, like, capped),
+        )
+        return [dict(r) for r in rows]
 
 
 async def get_coverage_counts() -> dict:

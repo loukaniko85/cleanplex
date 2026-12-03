@@ -42,6 +42,14 @@ async def test_update_settings_writes_values(http_client):
     assert await db.get_setting("log_level") == "DEBUG"
 
 
+async def test_import_watch_dir_can_be_saved_and_read(http_client):
+    resp = await http_client.put("/api/settings", json={"import_watch_dir": "/data/import"})
+    assert resp.status_code == 200
+
+    status = await http_client.get("/api/import/watch/status")
+    assert status.json()["directory"] == "/data/import"
+
+
 async def test_update_settings_ignores_none_fields(http_client):
     await db.set_setting("poll_interval", "5")
     with patch("cleanplex.web.routes.settings.scan_mod.request_scanner_restart", new=AsyncMock()):

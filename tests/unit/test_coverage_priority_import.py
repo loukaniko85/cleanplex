@@ -56,6 +56,17 @@ async def test_watched_folder_imports_once_and_moves_file(setup_db, tmp_path, mo
     assert second["imported"] == 0
 
 
+async def test_watched_folder_is_created_when_missing(setup_db, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLEANPLEX_IMPORT_ROOT", str(tmp_path))
+    folder = tmp_path / "import"
+    await db.set_setting("import_watch_dir", str(folder))
+
+    result = await import_watch.scan_once()
+
+    assert result["enabled"] is True
+    assert folder.is_dir()
+
+
 async def test_coverage_titles_filter_and_state(setup_db):
     await _job("g1", "Alpha")
     await _job("g2", "Beta")

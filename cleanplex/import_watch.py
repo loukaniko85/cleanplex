@@ -77,8 +77,11 @@ async def scan_once() -> dict:
         return {"enabled": True, "scanned": 0, "imported": 0,
                 "errors": [f"Watched folder must be inside {allowed}"]}
     if not root.is_dir():
-        return {"enabled": True, "scanned": 0, "imported": 0,
-                "errors": [f"Watched folder does not exist: {root}"]}
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return {"enabled": True, "scanned": 0, "imported": 0,
+                    "errors": [f"Could not create watched folder {root}: {exc}"]}
     done = root / "done"
     done.mkdir(exist_ok=True)
     seen = 0

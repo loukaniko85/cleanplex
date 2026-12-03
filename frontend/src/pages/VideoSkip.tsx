@@ -86,6 +86,16 @@ interface SearchResult {
   skip_files: SearchFile[]
 }
 
+interface JsFilm {
+  plex_guid: string
+  title: string
+  year: number | null
+  tmdb_id: string
+  cached: number
+  segments: number
+  library_title?: string
+}
+
 const STATUS_STYLES: Record<string, string> = {
   done: 'text-green-400',
   imported: 'text-green-400',
@@ -107,8 +117,12 @@ export default function VideoSkip() {
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [searchError, setSearchError] = useState('')
   const [jsGuid, setJsGuid] = useState('')
+  const [jsQuery, setJsQuery] = useState('')
+  const [jsFilms, setJsFilms] = useState<JsFilm[]>([])
+  const [jsFilm, setJsFilm] = useState<JsFilm | null>(null)
+  const [jsSearching, setJsSearching] = useState(false)
   const [jsLoading, setJsLoading] = useState(false)
-  const [jsResult, setJsResult] = useState<{ imported: number; scares: number; message?: string } | null>(null)
+  const [jsResult, setJsResult] = useState<{ imported: number; scares: number; message?: string; title?: string } | null>(null)
   const [jsError, setJsError] = useState('')
   const [queuedError, setQueuedError] = useState(false)
   // Abort any in-flight search when a new one starts or the page unmounts so a
@@ -256,6 +270,28 @@ export default function VideoSkip() {
     }
   }
 
+  const searchJsFilms = async () => {
+    setJsSearching(true)
+    setJsError('')
+    try {
+      const r = await api.get<{ films: JsFilm[] }>(
+        `/api/jumpscares/library?q=${encodeURIComponent(jsQuery.trim())}`,
+      )
+      setJsFilms(r.films)
+      if (r.films.length === 1) {
+        setJsFilm(r.films[0])
+        setJsGuid(r.films[0].plex_guid)
+      } else if (jsFilm && !r.films.some(f => f.plex_guid === jsFilm.plex_guid)) {
+        setJsFilm(null)
+        setJsGuid('')
+      }
+    } catch (e) {
+      setJsError(e instanceof Error ? e.message : 'Could not search your library.')
+    } finally {
+      setJsSearching(false)
+    }
+  }
+
   const fetchJumpscares = async () => {
     if (!jsGuid.trim()) return
     setJsLoading(true)
@@ -263,16 +299,19 @@ export default function VideoSkip() {
     setJsResult(null)
     try {
       setJsResult(
-        await api.post<{ imported: number; scares: number; message?: string }>(
+        await api.post<{ imported: number; scares: number; message?: string; title?: string }>(
           `/api/jumpscares/title/${encodeURIComponent(jsGuid.trim())}`,
         ),
       )
+      await searchJsFilms()
     } catch (e) {
       setJsError(e instanceof Error ? e.message : 'Could not fetch jump scares.')
     } finally {
       setJsLoading(false)
     }
   }
+
+  useEffect(() => { void searchJsFilms() }, [])
 
   const refreshMirror = async () => {
     setMirrorLoading(true)
@@ -610,31 +649,65 @@ export default function VideoSkip() {
       <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
         <h2 className="text-sm font-semibold text-gray-200">Jump scares (films)</h2>
         <p className="mt-1 text-xs text-muted">
-          Fetch human-timed fear markers from WhenJumpScare. On demand only; enter a
-          Cleanplex title GUID (for example <code>plex://movie/123</code>).
+          Search your library; Cleanplex resolves the film and its TMDB id. On-demand
+          lookups only, cached for a few days.
         </p>
         <div className="mt-3 flex gap-2">
           <input
-            value={jsGuid}
-            onChange={e => setJsGuid(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && fetchJumpscares()}
-            placeholder="plex://movie/..."
+            value={jsQuery}
+            onChange={e => setJsQuery(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && searchJsFilms()}
+            placeholder="Search your films…"
             className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2 text-sm text-gray-100 placeholder-faint"
           />
           <button
-            onClick={fetchJumpscares}
-            disabled={jsLoading || !jsGuid.trim()}
-            className="flex items-center gap-1.5 rounded-lg bg-hayaa-gold/15 px-3 py-2 text-xs text-hayaa-gold ring-1 ring-inset ring-hayaa-gold/30 disabled:opacity-40"
+            onClick={searchJsFilms}
+            disabled={jsSearching}
+            className="btn-outline text-xs"
           >
-            {jsLoading ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
-            Fetch
+            {jsSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+            Search
           </button>
         </div>
+        {jsFilms.length > 0 && (
+          <div className="mt-2 max-h-48 divide-y divide-hayaa-border/60 overflow-y-auto rounded-lg border border-hayaa-border">
+            {jsFilms.map(f => (
+              <button
+                key={f.plex_guid}
+                onClick={() => { setJsFilm(f); setJsGuid(f.plex_guid); setJsResult(null) }}
+                className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${jsFilm?.plex_guid === f.plex_guid ? 'bg-hayaa-gold/10 text-hayaa-gold' : 'text-gray-200 hover:bg-white/5'}`}
+              >
+                <span className="min-w-0 flex-1 truncate">{f.title}{f.year ? ` (${f.year})` : ''}</span>
+                <span className="text-[11px] text-muted">
+                  {f.segments ? `${f.segments} fear` : f.cached ? 'cached' : 'not fetched'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {!jsSearching && jsFilms.length === 0 && (
+          <p className="mt-2 text-xs text-muted">No library films with a TMDB id match. Sync the library from Plex first.</p>
+        )}
+        {jsFilm && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-gray-300">
+              {jsFilm.title}{jsFilm.year ? ` (${jsFilm.year})` : ''} · TMDB {jsFilm.tmdb_id}
+            </span>
+            <button
+              onClick={fetchJumpscares}
+              disabled={jsLoading}
+              className="flex items-center gap-1.5 rounded-lg bg-hayaa-gold/15 px-3 py-1.5 text-xs text-hayaa-gold ring-1 ring-inset ring-hayaa-gold/30 disabled:opacity-40"
+            >
+              {jsLoading ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
+              Fetch for this film
+            </button>
+          </div>
+        )}
         {jsError && <p className="mt-2 text-xs text-red-400">{jsError}</p>}
         {jsResult && (
           <p className="mt-2 text-xs text-green-400">
             {jsResult.imported > 0
-              ? `Imported ${jsResult.imported} jump-scare segment(s) from ${jsResult.scares} listed.`
+              ? `Imported ${jsResult.imported} jump-scare segment(s) from ${jsResult.scares} listed${jsResult.title ? ` for ${jsResult.title}` : ''}.`
               : jsResult.message || 'No jump scares listed.'}
           </p>
         )}

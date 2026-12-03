@@ -34,8 +34,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.6`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.6-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.7`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.7-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -77,7 +77,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.6`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.7`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -191,8 +191,8 @@ Ways to import:
 - **Sidecar.** Put `movie.skp` (or `.edl` / `.mcf`) next to `movie.mkv`. It is imported when the title is first discovered and the ML scan is skipped.
 - **Browse.** Open a title's segments and use *Import skip files* to upload a file or paste a list.
 - **VideoSkip page.** Search the exchange and apply a file with one click; an optional bounded queue fetches missing titles.
-- **Watched folder.** Set `import_watch_dir`; filenames like `Film (2020).skp` match by title and year. A sidecar `.json` can supply `imdb_id`, `title` or `year`.
-- **Jump scares.** Fetch human-timed fear markers from WhenJumpScare; results are cached for seven days.
+- **Watched folder.** Set the folder on the Coverage page (inside `CLEANPLEX_DATA`, e.g. `/data/import`); filenames like `Film (2020).skp` match by title and year. A sidecar `.json` can supply `title` or `year`. Successful files move to `done/`.
+- **Jump scares (films).** On the VideoSkip page, search your library instead of pasting a GUID. Cleanplex resolves the film's TMDB id and fetches WhenJumpScare's human-timed fear markers on demand; results are cached for seven days.
 
 Imported timings are checked against the title's runtime, and files whose cues land far outside it are rejected. Overlapping same-category ranges merge; different categories stay separate. A rescan only replaces detector output, so imports, subtitles and manual segments survive.
 
@@ -349,6 +349,7 @@ All settings are in the web UI under `http://<host>:7979/settings`. Defaults are
 | Content ratings | all | Only scan/filter matching ratings |
 | Hover previews | on | Short loops rendered inside their own window or when idle |
 | Skip history retention | 90 days | Pruned at startup |
+| Watched import folder | blank | Folder inside `CLEANPLEX_DATA` (e.g. `/data/import`) scanned for `.skp`/`.edl`/`.mcf`/`.txt`; set on Coverage |
 | Inference device | auto | `auto`, `cpu` or `cuda`; explicit choice wins over the env default |
 | ffmpeg threads | 0 (auto) | Cap per decode; 2–4 helps when several workers saturate the CPU |
 

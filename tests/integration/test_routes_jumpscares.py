@@ -31,6 +31,38 @@ class _FakeClient:
         self.find_movie = AsyncMock(return_value=scares)
 
 
+async def test_library_search_returns_only_films_with_a_tmdb_id(http_client):
+    await _film("film-1", "138843")
+    await _film("film-2", "")
+    await _film("film-3", "999", media_type="episode")
+
+    resp = await http_client.get("/api/jumpscares/library?q=Conjuring")
+
+    assert resp.status_code == 200
+    films = resp.json()["films"]
+    assert [f["plex_guid"] for f in films] == ["film-1"]
+    assert films[0]["tmdb_id"] == "138843"
+    assert films[0]["cached"] == 0
+    assert films[0]["segments"] == 0
+
+
+async def test_library_search_reports_cached_and_imported_state(http_client):
+    await _film("film-1", "138843")
+    await db.upsert_whenjumpscare_cache("138843", [])
+    await db.insert_segments_bulk(
+        "film-1", "The Conjuring",
+        [{"start_ms": 1000, "end_ms": 2000, "category": "fear",
+          "severity": "high", "action": "skip", "channel": "both"}],
+        "whenjumpscare:138843",
+    )
+
+    resp = await http_client.get("/api/jumpscares/library?q=Conjuring")
+
+    films = resp.json()["films"]
+    assert films[0]["cached"] == 1
+    assert films[0]["segments"] == 1
+
+
 async def test_fetch_jumpscares_applies_fear_segments(http_client):
     await _film()
     scares = [

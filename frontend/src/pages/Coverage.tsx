@@ -49,6 +49,8 @@ export default function Coverage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [watch, setWatch] = useState<WatchStatus | null>(null)
+  const [watchDir, setWatchDir] = useState('')
+  const [watchBusy, setWatchBusy] = useState(false)
 
   const load = async () => {
     const params = new URLSearchParams({ limit: '100' })
@@ -66,6 +68,36 @@ export default function Coverage() {
   }
 
   useEffect(() => { load().catch(() => setMessage('Could not load coverage.')) }, [state])
+  useEffect(() => { if (watch?.directory) setWatchDir(watch.directory) }, [watch?.directory])
+
+  const saveWatch = async () => {
+    setWatchBusy(true)
+    setMessage('')
+    try {
+      await api.put('/api/settings', { import_watch_dir: watchDir.trim() })
+      await load()
+      setMessage('Watched import folder saved.')
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not save the watched folder.')
+    } finally {
+      setWatchBusy(false)
+    }
+  }
+
+  const scanWatch = async () => {
+    setWatchBusy(true)
+    setMessage('')
+    try {
+      const r = await api.post<{ scanned: number; imported: number; errors: string[] }>('/api/import/watch/scan')
+      setMessage(`Watched import: ${r.imported} segment(s) from ${r.scanned} file(s).` +
+        (r.errors?.length ? ` ${r.errors.join(' · ')}` : ''))
+      await load()
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not scan the watched folder.')
+    } finally {
+      setWatchBusy(false)
+    }
+  }
 
   const toggle = (guid: string) => setSelected(prev => {
     const next = new Set(prev)
@@ -151,9 +183,24 @@ export default function Coverage() {
         </button>
       </div>
 
-      <p className="text-xs text-muted">
-        Watched import: {watch?.directory || 'not configured'} · {watch?.counts.done ?? 0} imported,
-        {' '}{watch?.counts.error ?? 0} errors
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-hayaa-border bg-hayaa-card/60 px-3 py-2.5">
+        <label className="text-xs text-muted">Watched import folder</label>
+        <input
+          value={watchDir}
+          onChange={e => setWatchDir(e.target.value)}
+          placeholder="/data/import"
+          className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-1.5 text-sm text-gray-100 placeholder-faint"
+        />
+        <button onClick={saveWatch} disabled={watchBusy} className="btn-outline text-xs">Save</button>
+        <button onClick={scanWatch} disabled={watchBusy || !watchDir.trim()} className="btn-outline text-xs">
+          {watchBusy ? 'Scanning…' : 'Scan now'}
+        </button>
+        <span className="text-xs text-muted">
+          {watch?.counts.done ?? 0} imported · {watch?.counts.error ?? 0} errors
+        </span>
+      </div>
+      <p className="-mt-2 text-[11px] text-faint">
+        Folder must be inside the container's data directory, e.g. <code>/data/import</code>.
       </p>
 
       {message && <p className="text-sm text-muted">{message}</p>}
