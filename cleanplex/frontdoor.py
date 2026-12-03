@@ -29,6 +29,8 @@ logger = get_logger(__name__)
 FRONT_PORT = 32480         # where the firewall redirect sends Plex's public port
 PLAIN_INTERNAL_PORT = 32481  # nginx-internal: plain HTTP after the TLS/plain split
 TLS_INTERNAL_PORT = 32482    # nginx-internal: TLS terminated with Plex's certificate
+PLAIN_REMOTE_PORT = 32483    # nginx-internal: remote plain HTTP, authenticated
+TLS_REMOTE_PORT = 32484      # nginx-internal: remote TLS, authenticated
 PROXY_PORT = 7981          # the Python stream proxy (decisions, playlists, subtitles)
 PLEX_UPSTREAM = "127.0.0.1:32400"  # overridden by CLEANPLEX_PLEX_UPSTREAM (Plex in another container)
 # Debian and Ubuntu ship nginx's `stream` module as a dynamic module that their own nginx.conf
@@ -163,6 +165,108 @@ def render_nginx_conf(cert_path: Path, key_path: Path, *, front_port: int = FRON
     custom_http = custom_dir / "http"
     custom_server = custom_dir / "server"
     load_modules = f"include {modules_dir}/*.conf;\n" if modules_dir.is_dir() else ""
+
+    def _server_block(plain_port: int, tls_port: int, *, send_xff: bool) -> str:
+        """One internal Plex-facing server.
+
+        Plex treats *any* X-Forwarded-For header as a proxied/remote request,
+        even an empty one. LAN clients must therefore get no XFF at all; remote
+        clients get their real address so Plex still enforces authentication.
+        """
+        xff = (
+            "        proxy_set_header X-Forwarded-For $remote_addr;\n"
+            "        proxy_set_header X-Real-IP $remote_addr;\n"
+            if send_xff else
+            "        # LAN viewers deliberately send no X-Forwarded-For: Plex treats\n"
+            "        # even an empty header as a remote/proxied request.\n"
+            "        proxy_set_header X-Real-IP $remote_addr;\n"
+        )
+        return f"""    server {{
+        listen 127.0.0.1:{plain_port} proxy_protocol;
+        listen 127.0.0.1:{tls_port} ssl proxy_protocol;
+        ssl_certificate {cert_path};
+        ssl_certificate_key {key_path};
+        set_real_ip_from 127.0.0.1;
+        real_ip_header proxy_protocol;
+
+        # Remote plain HTTP is redirected to the same host over TLS. The
+        # certificate is Plex's *.plex.direct certificate, so clients must use
+        # the plex.direct hostname rather than the public IP literal.
+        if ($cleanplex_force_https) {{
+            return 308 https://$http_host$request_uri;
+        }}
+
+        # Per-IP connection cap, including media streams. A normal client uses a
+        # handful; this stops a single host opening hundreds of sockets.
+        limit_conn cleanplex_conn 50;
+
+        client_max_body_size 200m;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy no-referrer always;
+        # HTTPS is the only external transport; browsers should not downgrade.
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        # $http_host keeps the port; $host drops it, and Plex builds redirects from this header
+        # (a client on :32400 was sent to port 80 and could not connect, 2026-11-05).
+        proxy_set_header Host $http_host;
+{xff}        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $cleanplex_connection;
+
+        # Playback decisions, starts, playlists, subtitles and progress: the Python proxy.
+        location ~ ^/video/:/transcode/universal/(decision|start|subtitles) {{ proxy_pass http://cleanplex_proxy; }}
+        location ~ ^/video/:/transcode/universal/session/[^/]+/base/index\\.m3u8$ {{ proxy_pass http://cleanplex_proxy; }}
+        location ~ ^/:/(timeline|progress) {{ proxy_pass http://cleanplex_proxy; }}
+
+        # Video segments: bytes from Plex; Python only notes the request (played cuts).
+        location ~ ^/video/:/transcode/universal/session/[^/]+/base/\\d+\\.ts$ {{
+            auth_request /_cleanplex/segment;
+            proxy_pass http://cleanplex_plex;
+        }}
+        # Original files (direct play, downloads): Python says yes or no, bytes from Plex.
+        location ~ ^/library/parts/ {{
+            auth_request /_cleanplex/authorize;
+            proxy_pass http://cleanplex_plex;
+        }}
+        location = /_cleanplex/authorize {{
+            internal;
+            proxy_pass http://cleanplex_proxy/_proxy/authorize;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-Original-URI $request_uri;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Real-IP $remote_addr;
+        }}
+        location = /_cleanplex/segment {{
+            internal;
+            proxy_pass http://cleanplex_proxy/_proxy/segment;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-Original-URI $request_uri;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Real-IP $remote_addr;
+        }}
+
+        # UI, API and metadata. Media locations above are not request-limited.
+        location / {{
+            limit_req zone=cleanplex_req burst=200 nodelay;
+            proxy_pass http://cleanplex_plex;
+        }}
+
+        # Persistent local rules survive regeneration: rate limits, allow/deny,
+        # extra locations or an inline CrowdSec nginx bouncer.
+        include {custom_server}/*.conf;
+    }}"""
+
+    server_blocks = "\n".join([
+        _server_block(PLAIN_INTERNAL_PORT, TLS_INTERNAL_PORT, send_xff=False),
+        _server_block(PLAIN_REMOTE_PORT, TLS_REMOTE_PORT, send_xff=True),
+    ])
     return f"""# Generated by Cleanplex (cleanplex/frontdoor.py). Do not edit; it is rewritten.
 {load_modules}worker_processes auto;
 pid {pid_path};
@@ -173,9 +277,21 @@ events {{ worker_connections 4096; }}
 # bytes and pass TLS and plain to separate internal servers, keeping the client address
 # with the PROXY protocol.
 stream {{
-    map $ssl_preread_protocol $cleanplex_backend {{
-        ""      127.0.0.1:{PLAIN_INTERNAL_PORT};
-        default 127.0.0.1:{TLS_INTERNAL_PORT};
+    map $ssl_preread_protocol $cleanplex_stream_tls {{
+        ""      0;
+        default 1;
+    }}
+    map $remote_addr $cleanplex_stream_lan {{
+        {_LAN_PATTERN} 1;
+        default 0;
+    }}
+    # LAN and remote clients use separate HTTP servers: only the remote one
+    # sends X-Forwarded-For, because Plex treats any XFF as a proxy request.
+    map "$cleanplex_stream_tls:$cleanplex_stream_lan" $cleanplex_backend {{
+        "0:1" 127.0.0.1:{PLAIN_INTERNAL_PORT};
+        "0:0" 127.0.0.1:{PLAIN_REMOTE_PORT};
+        "1:1" 127.0.0.1:{TLS_INTERNAL_PORT};
+        "1:0" 127.0.0.1:{TLS_REMOTE_PORT};
     }}
     server {{
         listen {front_port};
@@ -230,92 +346,7 @@ http {{
     limit_conn_status 429;
     include {custom_http}/*.conf;
 
-    server {{
-        listen 127.0.0.1:{PLAIN_INTERNAL_PORT} proxy_protocol;
-        listen 127.0.0.1:{TLS_INTERNAL_PORT} ssl proxy_protocol;
-        ssl_certificate {cert_path};
-        ssl_certificate_key {key_path};
-        set_real_ip_from 127.0.0.1;
-        real_ip_header proxy_protocol;
-
-        # Remote plain HTTP is redirected to the same host over TLS. The
-        # certificate is Plex's *.plex.direct certificate, so clients must use
-        # the plex.direct hostname rather than the public IP literal.
-        if ($cleanplex_force_https) {{
-            return 308 https://$http_host$request_uri;
-        }}
-
-        # Per-IP connection cap, including media streams. A normal client uses a
-        # handful; this stops a single host opening hundreds of sockets.
-        limit_conn cleanplex_conn 50;
-
-        client_max_body_size 200m;
-        add_header X-Content-Type-Options nosniff always;
-        add_header X-Frame-Options DENY always;
-        add_header Referrer-Policy no-referrer always;
-        # HTTPS is the only external transport; browsers should not downgrade.
-        add_header Strict-Transport-Security "max-age=31536000" always;
-        proxy_http_version 1.1;
-        proxy_buffering off;
-        proxy_request_buffering off;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-        # $http_host keeps the port; $host drops it, and Plex builds redirects from this header
-        # (a client on :32400 was sent to port 80 and could not connect, 2026-11-05).
-        proxy_set_header Host $http_host;
-        # Replaces anything the client sent: a remote client must not claim a LAN address.
-        proxy_set_header X-Forwarded-For $cleanplex_xff;
-        # The same resolved address for tools that read X-Real-IP. Empty for LAN viewers,
-        # exactly like X-Forwarded-For, so Plex keeps treating them as local.
-        proxy_set_header X-Real-IP $cleanplex_xff;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $cleanplex_connection;
-
-        # Playback decisions, starts, playlists, subtitles and progress: the Python proxy.
-        location ~ ^/video/:/transcode/universal/(decision|start|subtitles) {{ proxy_pass http://cleanplex_proxy; }}
-        location ~ ^/video/:/transcode/universal/session/[^/]+/base/index\\.m3u8$ {{ proxy_pass http://cleanplex_proxy; }}
-        location ~ ^/:/(timeline|progress) {{ proxy_pass http://cleanplex_proxy; }}
-
-        # Video segments: bytes from Plex; Python only notes the request (played cuts).
-        location ~ ^/video/:/transcode/universal/session/[^/]+/base/\\d+\\.ts$ {{
-            auth_request /_cleanplex/segment;
-            proxy_pass http://cleanplex_plex;
-        }}
-        # Original files (direct play, downloads): Python says yes or no, bytes from Plex.
-        location ~ ^/library/parts/ {{
-            auth_request /_cleanplex/authorize;
-            proxy_pass http://cleanplex_plex;
-        }}
-        location = /_cleanplex/authorize {{
-            internal;
-            proxy_pass http://cleanplex_proxy/_proxy/authorize;
-            proxy_pass_request_body off;
-            proxy_set_header Content-Length "";
-            proxy_set_header X-Original-URI $request_uri;
-            proxy_set_header X-Forwarded-For $cleanplex_xff;
-            proxy_set_header X-Real-IP $cleanplex_xff;
-        }}
-        location = /_cleanplex/segment {{
-            internal;
-            proxy_pass http://cleanplex_proxy/_proxy/segment;
-            proxy_pass_request_body off;
-            proxy_set_header Content-Length "";
-            proxy_set_header X-Original-URI $request_uri;
-            proxy_set_header X-Forwarded-For $cleanplex_xff;
-            proxy_set_header X-Real-IP $cleanplex_xff;
-        }}
-
-        # UI, API and metadata. Media locations above are not request-limited.
-        location / {{
-            limit_req zone=cleanplex_req burst=200 nodelay;
-            proxy_pass http://cleanplex_plex;
-        }}
-
-        # Persistent local rules survive regeneration: rate limits, allow/deny,
-        # extra locations or an inline CrowdSec nginx bouncer.
-        include {custom_server}/*.conf;
-    }}
+{server_blocks}
 }}
 """
 

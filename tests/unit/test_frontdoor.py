@@ -57,19 +57,26 @@ def test_nginx_config_keeps_the_safety_rules():
     # Bytes never go through Python: segments and original files are proxied to Plex.
     assert "auth_request /_cleanplex/segment;\n            proxy_pass http://cleanplex_plex;" in conf
     assert "auth_request /_cleanplex/authorize;\n            proxy_pass http://cleanplex_plex;" in conf
-    # A client cannot smuggle its own X-Forwarded-For, and LAN viewers send none.
-    assert "proxy_set_header X-Forwarded-For $cleanplex_xff;" in conf
+    # LAN clients must not send X-Forwarded-For at all: Plex treats even an
+    # empty header as a remote/proxied request. Remote clients keep their IP.
+    assert "proxy_set_header X-Forwarded-For $cleanplex_xff;" not in conf
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in conf
+    # The LAN server's main proxy path sends no XFF; the remote one sends the client IP.
+    assert "proxy_set_header Host $http_host;\n        # LAN viewers deliberately send no" in conf
+    assert "proxy_set_header Host $http_host;\n        proxy_set_header X-Forwarded-For $remote_addr;" in conf
     assert '192\\.168\\.' in conf and '"";' in conf
-    # One port for TLS and plain, client address kept.
+    # One port for TLS and plain, client address kept, split LAN/remote.
     assert "ssl_preread on;" in conf and "real_ip_header proxy_protocol;" in conf
     assert "listen [::]:32480;" in conf
+    assert "listen 127.0.0.1:32483 proxy_protocol;" in conf
+    assert '"0:0" 127.0.0.1:32483;' in conf and '"1:0" 127.0.0.1:32484;' in conf
     # The port must survive in Host: Plex builds redirect URLs from it.
     assert "proxy_set_header Host $http_host;" in conf and "Host $host;" not in conf
-    # The resolved client address reaches Plex under both common header names.
-    assert "proxy_set_header X-Real-IP $cleanplex_xff;" in conf
+    # The real client address reaches the Python proxy's auth subrequests.
+    assert "proxy_set_header X-Real-IP $remote_addr;" in conf
     assert "proxy_set_header X-Forwarded-Proto $scheme;" in conf
-    # auth_request locations do not inherit the server-level proxy_set_header directives.
-    assert conf.count("proxy_set_header X-Forwarded-For $cleanplex_xff;") == 3
+    # Two auth subrequests per server block (LAN and remote).
+    assert conf.count("proxy_set_header X-Forwarded-For $remote_addr;") == 5
     # Default flood protection and the persistent local-rule hooks.
     assert "limit_req_zone $binary_remote_addr zone=cleanplex_req:10m rate=50r/s;" in conf
     assert "limit_conn_zone $binary_remote_addr zone=cleanplex_conn:10m;" in conf
