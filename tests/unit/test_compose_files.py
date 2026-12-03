@@ -40,3 +40,17 @@ def test_host_network_keeps_privilege_drop_and_net_admin():
     caps = set(data["services"]["cleanplex"]["cap_add"])
     assert "NET_ADMIN" in caps
     assert {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"} <= caps
+
+
+def test_every_service_is_hardened():
+    dangerous = {"SYS_ADMIN", "NET_RAW", "SYS_PTRACE", "SYS_MODULE", "DAC_READ_SEARCH"}
+    # The GPU file is an overlay: it intentionally only changes image/devices and
+    # inherits the hardening from the base compose file it is combined with.
+    standalone = [path for path in COMPOSE_FILES if path.name != "compose.gpu.yml"]
+    for path in standalone:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for name, service in data["services"].items():
+            assert service.get("read_only") is True, f"{path.name}:{name} is writable"
+            assert service.get("security_opt") == ["no-new-privileges:true"], f"{path.name}:{name}"
+            assert service.get("cap_drop") == ["ALL"], f"{path.name}:{name} keeps caps"
+            assert not (set(service.get("cap_add", [])) & dangerous), f"{path.name}:{name} adds {dangerous}"

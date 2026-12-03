@@ -1,6 +1,8 @@
 #!/bin/bash
 # Cleanplex container entrypoint (#194): root-only setup, then drop to the Plex folder's owner.
 set -euo pipefail
+# Database, backups, logs and downloaded models are private to the run user.
+umask 077
 
 export CLEANPLEX_DATA="${CLEANPLEX_DATA:-/data}"
 PLEX_PREFS="${CLEANPLEX_PLEX_DATA:-}/Library/Application Support/Plex Media Server/Preferences.xml"
@@ -14,6 +16,9 @@ if [ -z "${PGID:-}" ]; then
   if [ -n "${CLEANPLEX_PLEX_DATA:-}" ] && [ -f "$PLEX_PREFS" ]; then PGID="$(stat -c %g "$PLEX_PREFS")"; else PGID=1000; fi
 fi
 echo "[entrypoint] running as uid=$PUID gid=$PGID"
+if [ "$PUID" = "0" ]; then
+  echo "[entrypoint] WARNING: PUID=0 runs Cleanplex as root; use an unprivileged UID." >&2
+fi
 
 mkdir -p "$CLEANPLEX_DATA"
 chown -R "$PUID:$PGID" "$CLEANPLEX_DATA"

@@ -82,10 +82,25 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        # The SPA has no external scripts, fonts or frames; inline styles are used
+        # by React and by the existing `style` props, so style-src allows them.
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; connect-src 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        )
         return response
 
     auth_user = os.environ.get("CLEANPLEX_AUTH_USER", "").strip()
     auth_password = os.environ.get("CLEANPLEX_AUTH_PASSWORD", "")
+    if not auth_password:
+        password_file = os.environ.get("CLEANPLEX_AUTH_PASSWORD_FILE", "").strip()
+        if password_file:
+            try:
+                auth_password = Path(password_file).read_text(encoding="utf-8").strip()
+            except OSError as exc:
+                logger.warning("Could not read CLEANPLEX_AUTH_PASSWORD_FILE: %s", exc)
     if auth_password:
         expected_user = auth_user or "admin"
 

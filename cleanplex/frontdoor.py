@@ -369,6 +369,15 @@ def write_frontdoor(data_dir: Path) -> Path:
     conf_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = data_dir / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    # These two files are deliberately readable by a log shipper (CrowdSec) that
+    # usually runs as a different user. Query strings are stripped from the
+    # access log, so there is no Plex token in it. Pre-create them so nginx
+    # inherits 0644 even though the app runs with umask 077.
+    os.chmod(logs_dir, 0o755)
+    for log_name in ("cleanplex-nginx-access.log", "cleanplex-nginx-error.log"):
+        log_file = logs_dir / log_name
+        log_file.touch(exist_ok=True)
+        os.chmod(log_file, 0o644)
     for sub in ("body", "proxy", "fastcgi", "uwsgi", "scgi"):  # nginx creates only the last path part itself
         (conf_dir / "tmp" / sub).mkdir(parents=True, exist_ok=True)
     custom_dir = conf_dir / "custom"

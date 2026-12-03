@@ -18,7 +18,8 @@ def _plex_folder(tmp_path: Path, token: str = "tok123") -> Path:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    for name in ("CLEANPLEX_PLEX_URL", "CLEANPLEX_PLEX_TOKEN", "CLEANPLEX_PLEX_UPSTREAM", "CLEANPLEX_PLEX_MACHINE_ID"):
+    for name in ("CLEANPLEX_PLEX_URL", "CLEANPLEX_PLEX_TOKEN", "CLEANPLEX_PLEX_TOKEN_FILE",
+                 "CLEANPLEX_PLEX_UPSTREAM", "CLEANPLEX_PLEX_MACHINE_ID"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(container, "DATA_DIR", tmp_path / "data")
     monkeypatch.setenv("CLEANPLEX_PLEX_DATA", str(_plex_folder(tmp_path / "plex")))
@@ -45,6 +46,19 @@ async def test_explicit_environment_overrides_saved_values(env):
     changed = await container.seed_settings()
     assert changed == {"plex_url": "http://plex:32400", "plex_token": "set"}
     assert await db.get_setting("plex_token") == "from-env"
+
+
+async def test_explicit_token_file_overrides_saved_values(env, tmp_path):
+    await container.seed_settings()
+    env.setenv("CLEANPLEX_PLEX_URL", "http://plex:32400")
+    token_file = tmp_path / "plex_token"
+    token_file.write_text("from-file\n", encoding="utf-8")
+    env.setenv("CLEANPLEX_PLEX_TOKEN_FILE", str(token_file))
+
+    changed = await container.seed_settings()
+
+    assert changed == {"plex_url": "http://plex:32400", "plex_token": "set"}
+    assert await db.get_setting("plex_token") == "from-file"
 
 
 async def test_seed_is_a_no_op_when_nothing_changed(env):

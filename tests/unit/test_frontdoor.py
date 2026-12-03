@@ -112,6 +112,11 @@ def test_write_frontdoor_creates_persistent_custom_rule_directories(tmp_path, mo
     assert (tmp_path / "frontdoor/custom/server").is_dir()
     text = conf.read_text(encoding="utf-8")
     assert "include " in text and "/custom/http/*.conf" in text
+    # CrowdSec runs as another user and must be able to read the access log.
+    logs = tmp_path / "logs"
+    assert oct(os.stat(logs).st_mode & 0o777) == "0o755"
+    for name in ("cleanplex-nginx-access.log", "cleanplex-nginx-error.log"):
+        assert oct(os.stat(logs / name).st_mode & 0o777) == "0o644"
 
 
 def test_nginx_logs_redact_query_strings_and_live_under_data(tmp_path):

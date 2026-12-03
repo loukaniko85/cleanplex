@@ -34,8 +34,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.5`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.5-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.6`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.6-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -77,7 +77,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.5`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.6`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -250,7 +250,7 @@ This fork is built to be safe to run next to Plex on a home network. It does not
 
 | Layer | Protection |
 |---|---|
-| Admin surface | Bridge compose files bind 7979 to `127.0.0.1`; optional HTTP Basic auth covers the whole UI, API and MCP endpoint; cross-origin API access is refused unless allowlisted |
+| Admin surface | Bridge compose files bind 7979 to `127.0.0.1`; optional HTTP Basic auth covers the whole UI, API and MCP endpoint; cross-origin API access is refused unless allowlisted; the SPA sends a restrictive CSP, `nosniff`, `DENY` framing and no-referrer |
 | Exposure | Only Plex's 32400 is published. The front door proxies Plex paths only; it cannot reach the admin API. 7979, 7981 and 32480–32482 are loopback/internal and should be blocked at the host firewall |
 | Containers | Read-only root filesystem, `no-new-privileges`, all capabilities dropped except the five the entrypoint needs, 256 MB `/tmp` tmpfs, PID and log limits. The host-network variant adds only `NET_ADMIN` |
 | Logs and client identity | Query strings are stripped so `X-Plex-Token` never reaches a log; `X-Forwarded-For` / `X-Real-IP` preserve the real client for Plex and CrowdSec |
@@ -275,11 +275,40 @@ labels:
 
 Use `crowdsecurity/nginx` or your existing nginx parser. The log is nginx combined format; query strings are stripped so `X-Plex-Token` never reaches CrowdSec.
 
+Mount the `logs` subdirectory into CrowdSec (for example `/mnt/user/appdata/cleanplex/logs:/var/log/cleanplex:ro`). The data root stays `0700`; the two nginx log files are created `0644` so a shipper running as another user can read them.
+
 **A CrowdSec agent on another proxy does not cover 32400.** If SWAG (or another reverse proxy) handles 80/443 and Plex is port-forwarded separately on 32400, the SWAG agent only sees 80/443. Add the Cleanplex access log to the same CrowdSec agent, or run a second agent for the Plex forward, and make sure the bouncer applies to the published 32400 path.
 
 **Keep Plex patched.** The front door narrows what is exposed, but it proxies Plex's API; it does not fix Plex vulnerabilities. Treat Plex updates as part of the security boundary.
 
-**Container hardening.** The compose files drop all capabilities except `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`, set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and log size. The host-network variant adds only `NET_ADMIN` for the redirect. Never use `--privileged` or mount the Docker socket.
+**Container hardening.** Every compose file now applies the same policy to the Cleanplex service: all capabilities dropped except `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`, `no-new-privileges`, a read-only root with a 256 MB `/tmp`, PID and log limits, and `umask 077` on the data directory. The host-network variant adds only `NET_ADMIN` for the redirect.
+
+What is still your responsibility:
+
+- **Never expose the Docker API without protection.** Plain `tcp://…:2375` is root on the host: anyone who can reach it can start a privileged container. Use the Unix socket, SSH (`DOCKER_HOST=ssh://…`), or a socket proxy with an endpoint allowlist on a private management network. If Dozzle/Portainer need it, put that access behind Authelia/VPN too.
+- **If using `network_mode: service:plex`, Plex shares localhost with Cleanplex.** A compromised Plex container can reach `127.0.0.1:7979`. Set `CLEANPLEX_AUTH_PASSWORD` even on a LAN-only setup, or use the existing-Plex compose file with a separate network.
+- **Bind 7979 to loopback** and put it behind SWAG/Authelia, or require Basic auth. A host-network install with `CLEANPLEX_HOST=0.0.0.0` and no password is LAN-open.
+- **Do not run as `PUID=0`.** The entrypoint drops to `PUID:PGID`; root defeats that. Use the Plex config owner or an unprivileged UID.
+- **Mount `/data` with `noexec,nosuid,nodev`** on Linux if you use a bind mount. The database and models need read/write, not execution.
+- **Set memory/CPU limits** (`mem_limit`, `cpus`, or `deploy.resources.limits`) so a runaway scan or model load cannot take the host down.
+- **Keep secrets out of `docker inspect`.** Use `CLEANPLEX_AUTH_PASSWORD_FILE` and `CLEANPLEX_PLEX_TOKEN_FILE` with Docker `secrets:` instead of the plain environment variables.
+- **Protect backups.** `backups/` contains the Plex token and your settings; do not sync it to a public share.
+
+Docker secrets example:
+
+```yaml
+services:
+  cleanplex:
+    secrets: [plex_token, admin_password]
+    environment:
+      CLEANPLEX_PLEX_TOKEN_FILE: /run/secrets/plex_token
+      CLEANPLEX_AUTH_PASSWORD_FILE: /run/secrets/admin_password
+secrets:
+  plex_token:
+    file: ./secrets/plex_token
+  admin_password:
+    file: ./secrets/admin_password
+```
 
 **Image hygiene.** Base images are digest-pinned and nginx is pinned by package version. CI rebuilds weekly and after advisories, scans images with Trivy, uploads SARIF, and lets Dependabot propose base-image, pip, npm and Actions updates. A weekly workflow checks nginx.org stable and commits the bump; it does not follow mainline.
 
@@ -330,9 +359,11 @@ Environment variables for Docker and service installs:
 | `CLEANPLEX_DATA` | `~/.cleanplex` | Database, caches and models |
 | `CLEANPLEX_PORT` / `CLEANPLEX_HOST` | `7979` / `0.0.0.0` | Web UI bind |
 | `CLEANPLEX_AUTH_USER` / `CLEANPLEX_AUTH_PASSWORD` | `admin` / none | Optional HTTP Basic auth for UI, API and MCP |
+| `CLEANPLEX_AUTH_PASSWORD_FILE` | none | Read the Basic auth password from a file instead (Docker secret) |
 | `CLEANPLEX_PLEX_DATA` | per OS | Folder containing Plex's config (e.g. `/plex-config`) |
 | `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | Where the front door reaches Plex |
 | `CLEANPLEX_PLEX_URL` / `CLEANPLEX_PLEX_TOKEN` | from Plex | Docker: set Plex access without the UI |
+| `CLEANPLEX_PLEX_TOKEN_FILE` | none | Read the Plex token from a file instead (Docker secret) |
 | `CLEANPLEX_PLEX_MACHINE_ID` | from Plex | Plex's `ProcessedMachineIdentifier` when it cannot be read from preferences |
 | `CLEANPLEX_FRONTDOOR` | `1` | `0` runs without nginx or stream filtering |
 | `CLEANPLEX_CONFIGURE_PLEX` | `1` | Turn Plex Relay/DLNA off on first start |

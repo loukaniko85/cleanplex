@@ -47,6 +47,25 @@ def _flag(name: str, default: bool) -> bool:
     return default if not raw else raw in ("1", "true", "yes", "on")
 
 
+def _secret(name: str) -> str:
+    """Return an environment secret, or the contents of the file named by <name>_FILE.
+
+    Docker secrets are mounted as files; keeping the Plex token out of the
+    environment stops it appearing in ``docker inspect`` and process listings.
+    """
+    value = os.environ.get(name, "").strip()
+    if value:
+        return value
+    path = os.environ.get(f"{name}_FILE", "").strip()
+    if not path:
+        return ""
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        logger.warning("Could not read %s_FILE (%s): %s", name, path, exc)
+        return ""
+
+
 def plex_url_from_env() -> str:
     """The URL Cleanplex reaches Plex at: CLEANPLEX_PLEX_URL, else the front door's upstream address."""
     explicit = os.environ.get("CLEANPLEX_PLEX_URL", "").strip()
@@ -72,7 +91,7 @@ async def seed_settings() -> dict[str, str]:
             await db.set_setting("plex_url", url)
             changed["plex_url"] = url
 
-    token = os.environ.get("CLEANPLEX_PLEX_TOKEN", "").strip()
+    token = _secret("CLEANPLEX_PLEX_TOKEN")
     explicit_token = bool(token)
     if not token:
         paths = find_plex_paths()
