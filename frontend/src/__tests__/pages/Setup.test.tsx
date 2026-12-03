@@ -6,7 +6,6 @@ import Setup, { applyPreset } from '../../pages/Setup'
 vi.mock('../../api/client', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
-vi.mock('../../components/HayaaPanel', () => ({ default: () => <div>hayaa panel</div> }))
 
 import { api } from '../../api/client'
 const mockApi = api as unknown as Record<'get' | 'post' | 'put' | 'delete', ReturnType<typeof vi.fn>>

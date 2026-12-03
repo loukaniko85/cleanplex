@@ -323,7 +323,7 @@ describe('Settings redesign (#236)', () => {
     expect(resolveSection('nudenet')).toBe('detection')
     expect(resolveSection('segments')).toBe('detection')
     expect(resolveSection('schedule')).toBe('schedule')
-    expect(resolveSection('hayaa')).toBe('hayaa')
+    expect(resolveSection('hayaa')).toBe('general')
     expect(resolveSection('users')).toBe('users')
     expect(resolveSection('nonsense')).toBe('general')
     expect(resolveSection(null)).toBe('general')

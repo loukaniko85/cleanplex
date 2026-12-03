@@ -2,17 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react'
 import { api } from '../api/client'
-import HayaaPanel from '../components/HayaaPanel'
 import { useT, type TranslationKey } from '../i18n'
 import cleanplexIcon from '../assets/cleanplex-icon-64.png'
 
 /**
  * First-run setup (#245): connect to Plex on this computer, pick libraries, pick who is
- * filtered and how much, optionally join Hayaa community sync. Shown until it finishes.
+ * filtered and how much. Shown until it finishes.
  */
 
-type Step = 'welcome' | 'plex' | 'libraries' | 'people' | 'community' | 'done'
-const STEPS: Step[] = ['welcome', 'plex', 'libraries', 'people', 'community', 'done']
+type Step = 'welcome' | 'plex' | 'libraries' | 'people' | 'done'
+const STEPS: Step[] = ['welcome', 'plex', 'libraries', 'people', 'done']
 
 interface Library { id: string; title: string; type: string }
 interface PlexUser { username: string; thumb: string; enabled: boolean }
@@ -265,15 +264,6 @@ export default function Setup() {
           </section>
         )}
 
-        {step === 'community' && (
-          <section>
-            <h1 className="text-2xl font-semibold mb-2">{t('setup_community_title')}</h1>
-            <p className="text-sm text-gray-300 mb-4">{t('setup_community_body')}</p>
-            <HayaaPanel />
-            <p className="text-xs text-muted mt-3">{t('setup_community_optional')}</p>
-          </section>
-        )}
-
         {step === 'done' && (
           <section>
             <h1 className="text-2xl font-semibold mb-3">{t('setup_done_title')}</h1>
@@ -293,7 +283,7 @@ export default function Setup() {
           ) : (
             <button type="button" className="btn-primary" onClick={next} disabled={busy || !canContinue}>
               {busy && <Loader2 size={14} className="animate-spin" />}
-              {step === 'welcome' ? t('setup_start') : step === 'community' ? t('setup_continue_or_skip') : t('setup_next')}
+              {step === 'welcome' ? t('setup_start') : t('setup_next')}
             </button>
           )}
         </div>

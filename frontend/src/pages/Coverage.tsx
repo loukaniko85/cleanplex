@@ -5,7 +5,6 @@ import { CheckCircle2, RefreshCw, Search, ShieldQuestion } from 'lucide-react'
 interface Counts {
   local: number
   imported: number
-  community: number
   available: number
   missing: number
   total: number
@@ -21,7 +20,6 @@ interface TitleCoverage {
   videoskip_status: string | null
   skipdb_matches: number
   jumpscare_available: number
-  community_claims: number
   coverage_state: string
 }
 
@@ -38,7 +36,7 @@ interface ResolveResult {
   error: string
 }
 
-const STATES = ['', 'local', 'imported', 'community', 'available', 'missing']
+const STATES = ['', 'local', 'imported', 'available', 'missing']
 
 export default function Coverage() {
   const [counts, setCounts] = useState<Counts | null>(null)
@@ -140,7 +138,6 @@ export default function Coverage() {
   const cards = [
     ['Local scan', counts?.local ?? 0, 'text-green-400'],
     ['Imported', counts?.imported ?? 0, 'text-blue-400'],
-    ['Community', counts?.community ?? 0, 'text-purple-300'],
     ['Available', counts?.available ?? 0, 'text-amber-300'],
     ['Missing', counts?.missing ?? 0, 'text-red-300'],
   ] as const
@@ -215,7 +212,6 @@ export default function Coverage() {
               <th className="px-3 py-2 text-start">Local</th>
               <th className="px-3 py-2 text-start">VideoSkip</th>
               <th className="px-3 py-2 text-start">SkipDB</th>
-              <th className="px-3 py-2 text-start">Community</th>
             </tr>
           </thead>
           <tbody>
@@ -233,11 +229,10 @@ export default function Coverage() {
                 <td className="px-3 py-2 text-gray-300">{row.local_segments}</td>
                 <td className="px-3 py-2 text-gray-300">{row.videoskip_status || '—'}</td>
                 <td className="px-3 py-2 text-gray-300">{row.skipdb_matches}</td>
-                <td className="px-3 py-2 text-gray-300">{row.community_claims}</td>
               </tr>
             ))}
             {!titles.length && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted">No titles match.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">No titles match.</td></tr>
             )}
           </tbody>
         </table>

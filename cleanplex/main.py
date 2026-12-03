@@ -16,7 +16,6 @@ from .paths import data_dir
 from . import database as db
 from .config import Config
 import cleanplex.plex_client as plex_mod
-from cleanplex import hayaa
 from .watcher import session_watcher_loop, library_watcher_loop
 from .scanner import scanner_loop
 from .hover_previews import hover_preview_loop
@@ -26,8 +25,6 @@ from .thumbnail_backfill import thumbnail_backfill_loop
 from .cast_sync import cast_sync_loop
 from .keyframe_index import keyframe_index_loop
 from .frontdoor import frontdoor_cert_loop
-from . import hayaa_sync
-from .hayaa_verify import hayaa_verify_loop
 from .web.app import create_app
 from . import stream_proxy
 from .bg_jobs import recover_stale_jobs
@@ -92,8 +89,6 @@ async def _amain() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db.set_db_path(DATA_DIR / "cleanplex.db")
     await db.init_db()
-    # Before the sync service starts: a new Hayaa server must not see the old server's state (#237).
-    await hayaa.reset_for_server_change()
 
     config = await Config.load()
     setup_logging(config.log_level)
@@ -125,8 +120,6 @@ async def _amain() -> None:
 
     def get_client():
         return plex_mod.get_client()
-
-    sync_service = hayaa_sync.init_service()
 
     # ── Web server ─────────────────────────────────────────────────────────
     web_app = create_app()
@@ -186,8 +179,6 @@ async def _amain() -> None:
             ("cast-sync", cast_sync_loop(get_config, get_client)),
             ("keyframe-index", keyframe_index_loop()),
             ("frontdoor-cert", frontdoor_cert_loop(DATA_DIR)),
-            ("hayaa-sync", sync_service.sync_loop()),
-            ("hayaa-verify", hayaa_verify_loop(get_config)),
             ("videoskip-queue", videoskip_queue_loop()),
         )
     ]
@@ -208,7 +199,6 @@ async def _amain() -> None:
     for task in [server_task, *loop_tasks]:
         if task.done() and not task.cancelled() and task.exception():
             logger.error("Task %s failed: %r", task.get_name(), task.exception())
-    await hayaa.close()
     await videoskip.close_client()
 
 

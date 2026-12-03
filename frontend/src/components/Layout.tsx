@@ -2,7 +2,6 @@ import { NavLink } from 'react-router-dom'
 import { LayoutDashboard, Film, Sparkles, BarChart2, Settings, ShieldQuestion, Activity } from 'lucide-react'
 import { Toaster } from './Toast'
 import { useT } from '../i18n'
-import HayaaBanner from './HayaaBanner'
 import cleanplexIcon from '../assets/cleanplex-icon-64.png'
 
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -57,7 +56,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 overflow-y-auto bg-hayaa-darker p-4 md:p-6 pb-20 md:pb-6">
-        <HayaaBanner />
         {children}
       </main>
 

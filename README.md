@@ -6,14 +6,14 @@
 
 Cleanplex watches Plex playback and, for the accounts you choose, skips or mutes the parts of a film or episode that contain nudity, profanity or other flagged content. Scenes are found ahead of time by scanning your library, or imported from skip files other people made; playback is only a database lookup.
 
-This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, front door and community service come from upstream; this fork adds the sources, security hardening, UI and operational pieces below. Cleanplex is independent of Plex and is not made or endorsed by Plex.
+This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, front door and original UI come from upstream; this fork adds the sources, security hardening, UI and operational pieces below. Cleanplex is independent of Plex and is not made or endorsed by Plex.
 
 ## What this build adds
 
 - **VideoSkip Exchange** as a second source. Search the free exchange and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue is mirrored locally and refreshed every 24 hours.
 - **SkipDB.** Its daily dump adds intro, recap, outro and preview timings.
 - **WhenJumpScare.** Matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required — then applies human-timed jump-scare markers as their own `jumpscare` category. A rate-limited background sweep checks the library, verifies the matched title/year before applying, and caches matches and no-matches for seven days. The catalogue is never mirrored.
-- **Coverage page.** Every title's source state (local, imported, community, available, missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
+- **Coverage page.** Every title's source state (local, imported, available, missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
 - **Watched import folder.** Drop `.skp` / `.edl` / `.mcf` / `.txt` files in one folder; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
 - **Priority scanning.** Currently and recently watched titles run first, then recently added ones. *Prioritise selected* on Coverage makes a manual choice win.
 - **System page and maintenance.** Inference provider, available providers, ffmpeg decoders, load/memory/uptime, queue, recent scan errors, disk and cache sizes. From here you can reset all scan results or delete downloaded detection models to start clean.
@@ -35,8 +35,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.6.1`, `0.6`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.6.1-gpu`, `0.6-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.6.2`, `0.6`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.6.2-gpu`, `0.6-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -78,7 +78,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.6.1`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.6.2`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -254,7 +254,7 @@ Profanity comes from subtitles: matching lines become `mute` segments, tagged wi
 - **VideoSkip** — search the exchange and import a file, and the jump-scare picker: title/year matching, automatic library sweep, progress and per-film status.
 - **Coverage** — source status per title, resolve and prioritise actions, the watched-import folder setting, and *Scan now*.
 - **System** — inference and hardware, host load/memory/uptime, queue, recent errors, disk, caches, and maintenance.
-- **Settings** — Plex connection, users, playback, scan scope/schedule, detectors, segments, imports, performance, community sync and maintenance.
+- **Settings** — Plex connection, users, playback, scan scope/schedule, detectors, segments, imports, performance and maintenance.
 
 Per-user profiles are on each user's row: **Adults** (default), **Teens**, **Kids** or **Custom**. Choosing a preset enables filtering and sets levels; editing a level by hand marks the profile Custom.
 
@@ -273,7 +273,7 @@ This fork is built to be safe to run next to Plex on a home network. It does not
 | Supply chain | Base images pinned by digest, nginx pinned by package version, weekly rebuild, Trivy image scan with SARIF, Dependabot for Docker/pip/npm/Actions, and a weekly nginx stable bump |
 | Data safety | Scans run locally; the Plex token is never returned to the browser; model, feedback and cache deletion is explicit and protected; maintenance actions refuse to run during a scan; no Docker socket is mounted |
 
-The strongest controls are network isolation and, if you expose the UI, Basic auth. This is not a WAF or a TLS terminator: put the admin UI behind HTTPS. Scanning is local; community sync is opt-in and sends only time ranges, labels and votes keyed by a file fingerprint — never titles, paths, frames or preferences.
+The strongest controls are network isolation and, if you expose the UI, Basic auth. This is not a WAF or a TLS terminator: put the admin UI behind HTTPS. Scanning is local; this build does not sync to the community service.
 
 **The UI and API have no login by default.** Anyone who can reach 7979 can change settings, scan, import and delete. For remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) and put it behind HTTPS. Cross-origin API calls are refused unless listed in `CLEANPLEX_CORS_ORIGINS`.
 
@@ -418,6 +418,6 @@ Environment variables for Docker and service installs:
 
 ## Upstream and license
 
-This fork tracks [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, SigLIP pipeline, false-positive verifier, front door, community sync and original UI are upstream's work; upstream's [documentation](https://nazmolla.github.io/Cleanplex/) is still the reference for behavior shared by both. This repository documents and ships the fork's changes.
+This fork tracks [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, SigLIP pipeline, false-positive verifier, front door and original UI are upstream's work; upstream's [documentation](https://nazmolla.github.io/Cleanplex/) is still the reference for behavior shared by both. This repository documents and ships the fork's changes.
 
 GNU General Public License v3.0 — see [LICENSE](LICENSE).

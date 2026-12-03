@@ -7,7 +7,6 @@ import { UsersPanel } from './Users'
 import BulkRescan from '../components/BulkRescan'
 import VerifierPanel, { VerifierTraining } from '../components/VerifierPanel'
 import EnforcementPanel from '../components/EnforcementPanel'
-import HayaaPanel from '../components/HayaaPanel'
 import cleanplexIcon from '../assets/cleanplex-icon-64.png'
 import { normalizeRating } from '../utils/ratings'
 import { useT } from '../i18n'
@@ -54,10 +53,10 @@ interface Settings {
   hover_window_end: string
 }
 
-// Seven sections grouped by what the user is doing (#236). Users, Hayaa and Maintenance save or act
+// Sections grouped by what the user is doing (#236). Users and Maintenance save or act
 // on their own; the others edit the buffered form and share one Save bar.
-type SectionId = 'general' | 'users' | 'playback' | 'schedule' | 'detection' | 'hayaa' | 'maintenance' | 'about'
-const SECTION_IDS: SectionId[] = ['general', 'users', 'playback', 'schedule', 'detection', 'hayaa', 'maintenance', 'about']
+type SectionId = 'general' | 'users' | 'playback' | 'schedule' | 'detection' | 'maintenance' | 'about'
+const SECTION_IDS: SectionId[] = ['general', 'users', 'playback', 'schedule', 'detection', 'maintenance', 'about']
 const BUFFERED: SectionId[] = ['general', 'playback', 'schedule', 'detection']
 // Section ids from before #236, so old links (and /users) still open the right place.
 const LEGACY_SECTIONS: Record<string, SectionId> = {
@@ -317,7 +316,6 @@ export default function SettingsPage() {
     { id: 'playback', label: t('settings_sec_playback_enforcement') },
     { id: 'schedule', label: t('settings_sec_library_schedule') },
     { id: 'detection', label: t('settings_sec_detection') },
-    { id: 'hayaa', label: t('settings_sec_hayaa_sync') },
     { id: 'maintenance', label: t('settings_sec_maintenance') },
     { id: 'about', label: t('about_title') },
   ]
@@ -690,12 +688,6 @@ export default function SettingsPage() {
                 </div>
               </Card>
             </>
-          )}
-
-          {section === 'hayaa' && (
-            <Card title={t('settings_sec_hayaa')}>
-              <HayaaPanel />
-            </Card>
           )}
 
           {section === 'maintenance' && (

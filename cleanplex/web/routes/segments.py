@@ -18,7 +18,6 @@ import cleanplex.plex_client as plex_mod
 from ... import database as db
 from ... import events
 from ... import frame_extractor
-from ... import hayaa_sync
 from ... import hover_previews
 from ... import plex_summary
 from ... import scanner as scan_mod
@@ -777,7 +776,6 @@ async def set_segment_false_positive(segment_id: int, body: FalsePositiveUpdate)
             frame_path = str(dest)
         await db.mark_segment_false_positive(segment_id, frame_path)
     else:
-        await hayaa_sync.on_false_positive_cleared(seg)
         for frame in await db.unmark_segment_false_positive(segment_id):
             Path(frame).unlink(missing_ok=True)
     _refresh_cleanplex_summary_for_guid(seg["plex_guid"])
@@ -835,7 +833,6 @@ async def delete_segment(segment_id: int):
     if not seg:
         raise HTTPException(status_code=404, detail="Segment not found")
 
-    await hayaa_sync.on_segment_deleted(seg)
     deleted = await segment_files.delete_segment(segment_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Segment not found")
@@ -850,12 +847,8 @@ async def delete_segment(segment_id: int):
 async def delete_all_segments_for_title(plex_guid: str, version_id: int | None = None):
     """Delete all segments for a title, or only for one media version when version_id is passed."""
     if version_id is not None and version_id > 0:
-        for seg in await db.get_segments_for_version(version_id, include_false_positives=True):
-            await hayaa_sync.on_segment_deleted(seg)
         deleted = await segment_files.delete_segments_for_version(version_id)
     else:
-        for seg in await db.get_segments_for_guid(plex_guid, include_false_positives=True):
-            await hayaa_sync.on_segment_deleted(seg)
         deleted = await segment_files.delete_segments_for_guid(plex_guid)
     _refresh_cleanplex_summary_for_guid(plex_guid)
     events.publish("segments_changed", guid=plex_guid)

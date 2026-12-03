@@ -4,7 +4,7 @@
 #   docker compose -f docker/compose.host-network.yml up -d
 services:
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.6.1
+    image: ghcr.io/loukaniko85/cleanplex:0.6.2
     restart: unless-stopped
     network_mode: host
     security_opt: ["no-new-privileges:true"]
