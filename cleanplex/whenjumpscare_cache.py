@@ -32,6 +32,8 @@ async def get_scares(
     tmdb_id: str,
     client: whenjumpscare.WhenJumpScareClient | None = None,
     ttl_days: int = DEFAULT_TTL_DAYS,
+    expected_title: str = "",
+    expected_year: int | None = None,
 ) -> list[whenjumpscare.Jumpscare]:
     """Return cached scares when fresh, otherwise fetch one movie and cache it."""
     cached = await db.get_whenjumpscare_cache(tmdb_id)
@@ -46,7 +48,9 @@ async def get_scares(
         ]
 
     client = client or whenjumpscare.get_client()
-    scares = await client.find_movie(tmdb_id)
+    scares = await client.find_movie(
+        tmdb_id, expected_title=expected_title, expected_year=expected_year
+    )
     await db.upsert_whenjumpscare_cache(
         tmdb_id,
         [

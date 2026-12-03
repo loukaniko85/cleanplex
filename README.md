@@ -34,8 +34,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.7`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.7-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.8`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.8-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -77,7 +77,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.7`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.8`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
@@ -192,7 +192,7 @@ Ways to import:
 - **Browse.** Open a title's segments and use *Import skip files* to upload a file or paste a list.
 - **VideoSkip page.** Search the exchange and apply a file with one click; an optional bounded queue fetches missing titles.
 - **Watched folder.** Set the folder on the Coverage page (inside `CLEANPLEX_DATA`, e.g. `/data/import`); filenames like `Film (2020).skp` match by title and year. A sidecar `.json` can supply `title` or `year`. Successful files move to `done/`.
-- **Jump scares (films).** On the VideoSkip page, search your library instead of pasting a GUID. Cleanplex resolves the film's TMDB id and fetches WhenJumpScare's human-timed fear markers on demand; results are cached for seven days.
+- **Jump scares (films).** Cleanplex matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required. Opening the VideoSkip page starts a rate-limited background sweep over the library, applying human-timed fear markers and recording both matches and no-match results. Results are cached for seven days; the page shows `N fear`, `no scares`, `no match` or `not checked`.
 
 Imported timings are checked against the title's runtime, and files whose cues land far outside it are rejected. Overlapping same-category ranges merge; different categories stay separate. A rescan only replaces detector output, so imports, subtitles and manual segments survive.
 

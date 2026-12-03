@@ -91,9 +91,25 @@ interface JsFilm {
   title: string
   year: number | null
   tmdb_id: string
+  matched_tmdb_id?: string
+  matched?: number
+  checked?: number
   cached: number
   segments: number
   library_title?: string
+}
+
+interface JsCheck {
+  started?: boolean
+  running: boolean
+  done: number
+  total: number
+  imported: number
+  matched: number
+  no_match: number
+  failed: number
+  current: string
+  last_error: string
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -122,6 +138,8 @@ export default function VideoSkip() {
   const [jsFilm, setJsFilm] = useState<JsFilm | null>(null)
   const [jsSearching, setJsSearching] = useState(false)
   const [jsLoading, setJsLoading] = useState(false)
+  const [jsBulk, setJsBulk] = useState<{ done: number; total: number } | null>(null)
+  const [jsCheck, setJsCheck] = useState<JsCheck | null>(null)
   const [jsResult, setJsResult] = useState<{ imported: number; scares: number; message?: string; title?: string } | null>(null)
   const [jsError, setJsError] = useState('')
   const [queuedError, setQueuedError] = useState(false)
@@ -270,6 +288,37 @@ export default function VideoSkip() {
     }
   }
 
+  const fetchJumpscares = async (guid: string = jsGuid) => {
+    const target = guid.trim()
+    if (!target) return
+    setJsLoading(true)
+    setJsError('')
+    setJsResult(null)
+    try {
+      const result = await api.post<{ imported: number; scares: number; message?: string; title?: string }>(
+        `/api/jumpscares/title/${encodeURIComponent(target)}`,
+      )
+      setJsResult(result)
+      // Update the row immediately; re-fetching replaces the source rows.
+      setJsFilms(prev => prev.map(f =>
+        f.plex_guid === target ? { ...f, cached: 1, segments: result.imported } : f,
+      ))
+    } catch (e) {
+      setJsError(e instanceof Error ? e.message : 'Could not fetch jump scares.')
+    } finally {
+      setJsLoading(false)
+    }
+  }
+
+  const selectJsFilm = (film: JsFilm) => {
+    setJsFilm(film)
+    setJsGuid(film.plex_guid)
+    setJsResult(null)
+    setJsError('')
+    // Selecting a library match is the on-demand request; no second click.
+    if (!film.cached && film.segments === 0) void fetchJumpscares(film.plex_guid)
+  }
+
   const searchJsFilms = async () => {
     setJsSearching(true)
     setJsError('')
@@ -279,8 +328,7 @@ export default function VideoSkip() {
       )
       setJsFilms(r.films)
       if (r.films.length === 1) {
-        setJsFilm(r.films[0])
-        setJsGuid(r.films[0].plex_guid)
+        selectJsFilm(r.films[0])
       } else if (jsFilm && !r.films.some(f => f.plex_guid === jsFilm.plex_guid)) {
         setJsFilm(null)
         setJsGuid('')
@@ -292,26 +340,63 @@ export default function VideoSkip() {
     }
   }
 
-  const fetchJumpscares = async () => {
-    if (!jsGuid.trim()) return
-    setJsLoading(true)
-    setJsError('')
-    setJsResult(null)
+  const fetchMissing = async () => {
+    const pending = jsFilms.filter(f => !f.cached && f.segments === 0)
+    if (!pending.length) return
+    setJsBulk({ done: 0, total: pending.length })
     try {
-      setJsResult(
-        await api.post<{ imported: number; scares: number; message?: string; title?: string }>(
-          `/api/jumpscares/title/${encodeURIComponent(jsGuid.trim())}`,
-        ),
-      )
-      await searchJsFilms()
-    } catch (e) {
-      setJsError(e instanceof Error ? e.message : 'Could not fetch jump scares.')
+      for (let i = 0; i < pending.length; i++) {
+        await fetchJumpscares(pending[i].plex_guid)
+        setJsBulk({ done: i + 1, total: pending.length })
+      }
     } finally {
-      setJsLoading(false)
+      setJsBulk(null)
     }
   }
 
-  useEffect(() => { void searchJsFilms() }, [])
+  const startCheck = async () => {
+    setJsError('')
+    try {
+      setJsCheck(await api.post<JsCheck>('/api/jumpscares/library/check', { limit: 0 }))
+    } catch (e) {
+      setJsError(e instanceof Error ? e.message : 'Could not start the library check.')
+    }
+  }
+
+  useEffect(() => {
+    void searchJsFilms()
+    api.get<JsCheck>('/api/jumpscares/library/check').then(setJsCheck).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (!jsCheck?.running) return
+    const id = setInterval(async () => {
+      try {
+        const next = await api.get<JsCheck>('/api/jumpscares/library/check')
+        setJsCheck(next)
+        if (!next.running) {
+          clearInterval(id)
+          void searchJsFilms()
+        }
+      } catch {
+        // The next tick retries; the background job keeps running server-side.
+      }
+    }, 5000)
+    return () => clearInterval(id)
+  }, [jsCheck?.running])
+
+  useEffect(() => {
+    if (jsSearching || jsCheck?.running || !jsFilms.length) return
+    // Opening the page starts the library sweep automatically when something
+    // visible has not been checked yet. Negative matches count as checked.
+    if (jsFilms.some(f => !f.cached && !f.matched && !f.checked && f.segments === 0)) {
+      void startCheck()
+    }
+  }, [jsFilms, jsSearching, jsCheck?.running])
+
+  const jsPending = jsFilms.filter(
+    f => !f.cached && !f.matched && !f.checked && f.segments === 0,
+  ).length
 
   const refreshMirror = async () => {
     setMirrorLoading(true)
@@ -649,10 +734,10 @@ export default function VideoSkip() {
       <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
         <h2 className="text-sm font-semibold text-gray-200">Jump scares (films)</h2>
         <p className="mt-1 text-xs text-muted">
-          Search your library; Cleanplex resolves the film and its TMDB id. On-demand
-          lookups only, cached for a few days.
+          Search your library; Cleanplex resolves the film and its TMDB id. Selecting a
+          result fetches it automatically. On-demand lookups only, cached for a few days.
         </p>
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <input
             value={jsQuery}
             onChange={e => setJsQuery(e.target.value)}
@@ -668,18 +753,49 @@ export default function VideoSkip() {
             {jsSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
             Search
           </button>
+          <button
+            onClick={fetchMissing}
+            disabled={jsSearching || jsLoading || !!jsBulk || jsPending === 0}
+            className="btn-outline text-xs"
+          >
+            {jsBulk ? `Fetching ${jsBulk.done}/${jsBulk.total}…` : `Fetch missing (${jsPending})`}
+          </button>
+          <button
+            onClick={startCheck}
+            disabled={!!jsBulk || jsCheck?.running}
+            className="btn-outline text-xs"
+          >
+            {jsCheck?.running ? `Checking ${jsCheck.done}/${jsCheck.total}…` : 'Check library'}
+          </button>
         </div>
+        {jsCheck && (jsCheck.running || jsCheck.done > 0) && (
+          <p className="mt-2 text-xs text-muted" role="status">
+            {jsCheck.running
+              ? `Checking ${jsCheck.current || '…'} · ${jsCheck.done}/${jsCheck.total}`
+              : `Checked ${jsCheck.done}/${jsCheck.total}`}
+            {' · '}{jsCheck.imported} segment(s) · {jsCheck.matched} matched
+            {' · '}{jsCheck.no_match} no match
+            {jsCheck.failed ? ` · ${jsCheck.failed} failed` : ''}
+          </p>
+        )}
+        {jsCheck?.last_error && <p className="mt-1 text-xs text-red-400">{jsCheck.last_error}</p>}
+        <p className="mt-2 text-[11px] text-faint">
+          Check library searches WhenJumpScare by title/year at one request per second; a large
+          library can take a while. Already checked films are skipped for seven days.
+        </p>
         {jsFilms.length > 0 && (
           <div className="mt-2 max-h-48 divide-y divide-hayaa-border/60 overflow-y-auto rounded-lg border border-hayaa-border">
             {jsFilms.map(f => (
               <button
                 key={f.plex_guid}
-                onClick={() => { setJsFilm(f); setJsGuid(f.plex_guid); setJsResult(null) }}
+                onClick={() => selectJsFilm(f)}
                 className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${jsFilm?.plex_guid === f.plex_guid ? 'bg-hayaa-gold/10 text-hayaa-gold' : 'text-gray-200 hover:bg-white/5'}`}
               >
                 <span className="min-w-0 flex-1 truncate">{f.title}{f.year ? ` (${f.year})` : ''}</span>
                 <span className="text-[11px] text-muted">
-                  {f.segments ? `${f.segments} fear` : f.cached ? 'cached' : 'not fetched'}
+                  {jsLoading && jsFilm?.plex_guid === f.plex_guid
+                    ? 'fetching…'
+                    : f.segments ? `${f.segments} fear` : f.cached ? 'no scares' : f.matched ? 'matched' : f.checked ? 'no match' : 'not checked'}
                 </span>
               </button>
             ))}
@@ -694,12 +810,12 @@ export default function VideoSkip() {
               {jsFilm.title}{jsFilm.year ? ` (${jsFilm.year})` : ''} · TMDB {jsFilm.tmdb_id}
             </span>
             <button
-              onClick={fetchJumpscares}
+              onClick={() => fetchJumpscares(jsFilm.plex_guid)}
               disabled={jsLoading}
               className="flex items-center gap-1.5 rounded-lg bg-hayaa-gold/15 px-3 py-1.5 text-xs text-hayaa-gold ring-1 ring-inset ring-hayaa-gold/30 disabled:opacity-40"
             >
               {jsLoading ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
-              Fetch for this film
+              {jsLoading ? 'Fetching…' : 'Fetch / refresh'}
             </button>
           </div>
         )}

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from ... import database as db
 from ... import whenjumpscare
@@ -26,23 +29,185 @@ def _runtime_warning(segments: list[dict], duration_ms: int) -> str | None:
     return None
 
 
+async def _resolve_and_apply(job: dict) -> dict:
+    """Match one library film to WhenJumpScare and apply its fear markers.
+
+    The library's TMDB id is used when present, but it is not required: the
+    site's own title search is the fallback. A positive or negative match is
+    stored so a full library check does not repeat the same lookup.
+    """
+    plex_guid = job["plex_guid"]
+    title = job.get("title") or ""
+    year = job.get("year")
+
+    stored = await db.get_whenjumpscare_match(plex_guid)
+    if stored and stored.get("matched") and stored.get("tmdb_id"):
+        tmdb_id = str(stored["tmdb_id"])
+        expected_title = str(stored.get("title") or title)
+        expected_year = stored.get("year") or year
+        matched_by = "saved title match"
+    else:
+        tmdb_id = str(job.get("tmdb_id") or "").strip()
+        expected_title = title
+        expected_year = year
+        matched_by = "Plex TMDB id"
+        if not tmdb_id:
+            match = await whenjumpscare.get_client().match(title, year)
+            if match is None:
+                await db.upsert_whenjumpscare_match(plex_guid, "", "", None, False)
+                return {
+                    "imported": 0,
+                    "scares": 0,
+                    "source": "",
+                    "title": title,
+                    "matched": False,
+                    "message": "WhenJumpScare has no film with that title and year.",
+                }
+            tmdb_id = match.tmdb_id
+            expected_title = match.title
+            expected_year = match.year
+            matched_by = "title search"
+            await db.upsert_whenjumpscare_match(
+                plex_guid, tmdb_id, match.title, match.year, True
+            )
+
+    try:
+        scares = await whenjumpscare_cache.get_scares(
+            tmdb_id, expected_title=expected_title, expected_year=expected_year
+        )
+    except whenjumpscare.WhenJumpScareError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    base = {
+        "title": title,
+        "matched": True,
+        "matched_title": expected_title,
+        "matched_year": expected_year,
+        "tmdb_id": tmdb_id,
+        "matched_by": matched_by,
+    }
+    if not scares:
+        return {
+            **base,
+            "imported": 0,
+            "scares": 0,
+            "source": "",
+            "message": "WhenJumpScare lists no jumpscares for this film.",
+        }
+
+    segments = whenjumpscare.to_segments(scares)
+    # Re-fetching replaces only this source's rows.
+    await db.delete_segments_by_source_prefix(plex_guid, "whenjumpscare:")
+    source = f"whenjumpscare:{tmdb_id}"
+    imported = await db.insert_segments_bulk(
+        plex_guid, title, segments, source
+    )
+    await db.merge_segments_for_guid(plex_guid)
+    logger.info(
+        "Imported %d jump-scare segment(s) for '%s' from WhenJumpScare (%s, %s)",
+        imported,
+        title,
+        tmdb_id,
+        matched_by,
+    )
+    return {
+        **base,
+        "imported": imported,
+        "scares": len(scares),
+        "source": source,
+        "warning": _runtime_warning(segments, int(job.get("duration_ms") or 0)),
+    }
+
+
 @router.get("/library")
 async def library(q: str = "", limit: int = 20):
-    """Search library films that can be looked up on WhenJumpScare.
-
-    The UI uses this instead of asking for a raw Cleanplex GUID. Titles without
-    a TMDB id are omitted; they need a Plex library sync first.
-    """
+    """Search library films; no TMDB id is required to appear here."""
     return {"films": await db.search_jumpscare_films(q, limit)}
+
+
+_check_state: dict = {
+    "running": False,
+    "done": 0,
+    "total": 0,
+    "imported": 0,
+    "matched": 0,
+    "no_match": 0,
+    "failed": 0,
+    "current": "",
+    "last_error": "",
+}
+_check_task: asyncio.Task | None = None
+
+
+async def _run_library_check(limit: int) -> None:
+    """Check every unchecked film in the background, one lookup at a time."""
+    try:
+        films = await db.list_movies_for_jumpscare_check(limit)
+        _check_state.update(
+            running=True,
+            done=0,
+            total=len(films),
+            imported=0,
+            matched=0,
+            no_match=0,
+            failed=0,
+            current="",
+            last_error="",
+        )
+        for index, row in enumerate(films, start=1):
+            _check_state["current"] = row.get("title") or ""
+            job = await db.get_scan_job_by_guid(row["plex_guid"])
+            if job is not None:
+                try:
+                    result = await _resolve_and_apply(job)
+                    if result.get("imported"):
+                        _check_state["imported"] += int(result["imported"])
+                    if result.get("matched"):
+                        _check_state["matched"] += 1
+                    else:
+                        _check_state["no_match"] += 1
+                except HTTPException as exc:
+                    _check_state["failed"] += 1
+                    _check_state["last_error"] = f"{row.get('title')}: {exc.detail}"
+                except Exception as exc:  # noqa: BLE001 - one film must not stop the sweep
+                    _check_state["failed"] += 1
+                    _check_state["last_error"] = f"{row.get('title')}: {exc}"
+                    logger.warning("Jump-scare check failed for %s: %s", row.get("title"), exc)
+            _check_state["done"] = index
+    except Exception as exc:  # noqa: BLE001 - the status page reports it
+        _check_state["last_error"] = str(exc)
+        logger.warning("Jump-scare library check stopped: %s", exc)
+    finally:
+        _check_state["running"] = False
+        _check_state["current"] = ""
+
+
+class CheckPayload(BaseModel):
+    limit: int = 0
+
+
+@router.post("/library/check")
+async def start_library_check(payload: CheckPayload):
+    """Start the background title-match/apply sweep over the library."""
+    global _check_task
+    if _check_task is not None and not _check_task.done():
+        return {"started": False, **_check_state}
+    _check_task = asyncio.create_task(_run_library_check(payload.limit))
+    return {"started": True, **_check_state}
+
+
+@router.get("/library/check")
+async def library_check_status():
+    """Return progress of the background library check."""
+    return _check_state
 
 
 @router.post("/title/{plex_guid:path}")
 async def fetch_jumpscares(plex_guid: str):
     """Fetch and apply WhenJumpScare's fear timestamps for one film.
 
-    On-demand only: the service's terms permit lookups but forbid mirroring its
-    catalogue. Looked-up films are cached locally for a few days so repeat
-    requests do not hit the site again.
+    Matching is by the site's title search when the library has no TMDB id.
+    Looked-up films are cached locally so repeat requests do not hit the site.
     """
     job = await db.get_scan_job_by_guid(plex_guid)
     if job is None:
@@ -54,47 +219,4 @@ async def fetch_jumpscares(plex_guid: str):
             detail="WhenJumpScare only indexes films, not TV episodes.",
         )
 
-    # Rows synced before external IDs were captured get them on the next library sync.
-    tmdb_id = str(job.get("tmdb_id") or "").strip()
-    if not tmdb_id:
-        raise HTTPException(
-            status_code=409,
-            detail="This title has no TMDB id yet. Re-sync the library from Plex, then try again.",
-        )
-
-    try:
-        scares = await whenjumpscare_cache.get_scares(tmdb_id)
-    except whenjumpscare.WhenJumpScareError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    if not scares:
-        return {
-            "imported": 0,
-            "scares": 0,
-            "source": "",
-            "title": job.get("title") or "",
-            "message": "WhenJumpScare lists no jumpscares for this film.",
-        }
-
-    segments = whenjumpscare.to_segments(scares)
-    # Re-fetching replaces only this source's rows, so repeated clicks do not
-    # stack duplicate skips on top of each other.
-    await db.delete_segments_by_source_prefix(plex_guid, "whenjumpscare:")
-    source = f"whenjumpscare:{tmdb_id}"
-    imported = await db.insert_segments_bulk(
-        plex_guid, job.get("title") or "", segments, source
-    )
-    await db.merge_segments_for_guid(plex_guid)
-    logger.info(
-        "Imported %d jump-scare segment(s) for '%s' from WhenJumpScare (%s)",
-        imported,
-        job.get("title"),
-        tmdb_id,
-    )
-    return {
-        "imported": imported,
-        "scares": len(scares),
-        "source": source,
-        "title": job.get("title") or "",
-        "warning": _runtime_warning(segments, int(job.get("duration_ms") or 0)),
-    }
+    return await _resolve_and_apply(job)

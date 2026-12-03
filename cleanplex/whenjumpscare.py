@@ -17,7 +17,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -64,6 +64,23 @@ class Jumpscare:
     start_ms: int
     severity: str  # "low" (minor) or "high" (major)
     timestamp: str
+
+
+@dataclass(frozen=True)
+class SearchMatch:
+    """A film result from WhenJumpScare's title search."""
+
+    tmdb_id: str
+    title: str
+    year: int | None
+
+
+def normalize_title(value: str) -> str:
+    """Case/punctuation-insensitive title key used for matching."""
+    value = (value or "").lower().replace("&", " and ")
+    value = re.sub(r"\(.*?\)", " ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return " ".join(value.split())
 
 
 def _to_ms(value: str) -> int:
@@ -186,7 +203,62 @@ class WhenJumpScareClient:
                     await asyncio.sleep(1.5 * (attempt + 1))
             raise WhenJumpScareError(f"Could not reach WhenJumpScare: {last_error}")
 
-    async def find_movie(self, tmdb_id: str) -> list[Jumpscare]:
+    async def search(self, query: str) -> list[SearchMatch]:
+        """Search WhenJumpScare's film index by title; no library TMDB id needed."""
+        query = (query or "").strip()
+        if not query:
+            return []
+        try:
+            data = (await self._get(
+                f"{self.base_url}/api/search?query={quote(query)}"
+            )).json()
+        except (TypeError, ValueError) as exc:
+            raise WhenJumpScareError(
+                "WhenJumpScare returned an unreadable search response."
+            ) from exc
+        results = data.get("results") if isinstance(data, dict) else None
+        out: list[SearchMatch] = []
+        for row in results or []:
+            if not isinstance(row, dict):
+                continue
+            tmdb_id = str(row.get("id") or "").strip()
+            title = str(row.get("title") or "").strip()
+            if not tmdb_id.isdigit() or not title:
+                continue
+            release = str(row.get("release_date") or "")
+            year = int(release[:4]) if release[:4].isdigit() else None
+            out.append(SearchMatch(tmdb_id, title, year))
+        return out
+
+    async def match(self, title: str, year: int | None = None) -> SearchMatch | None:
+        """Find the film whose title (and year, when given) matches exactly.
+
+        Fuzzy search results are rejected: applying timestamps to the wrong
+        remake is worse than reporting no match.
+        """
+        wanted = normalize_title(title)
+        if not wanted:
+            return None
+        exact = [m for m in await self.search(title) if normalize_title(m.title) == wanted]
+        if not exact:
+            return None
+        if year is not None:
+            same_year = [m for m in exact if m.year == year]
+            if same_year:
+                return same_year[0]
+            # A one-year metadata difference is common between Plex and TMDB.
+            near = [m for m in exact if m.year is not None and abs(m.year - year) <= 1]
+            if len(near) == 1:
+                return near[0]
+            return None
+        return exact[0] if len(exact) == 1 else None
+
+    async def find_movie(
+        self,
+        tmdb_id: str,
+        expected_title: str = "",
+        expected_year: int | None = None,
+    ) -> list[Jumpscare]:
         """Return every listed jumpscare for a TMDB id (empty when none)."""
         tmdb_id = str(tmdb_id).strip()
         if not tmdb_id.isdigit():
@@ -219,6 +291,21 @@ class WhenJumpScareClient:
             or not link_parts.path.startswith("/movie/")
         ):
             raise WhenJumpScareError("WhenJumpScare returned an unexpected movie link.")
+
+        if expected_title:
+            slug = link_parts.path.rsplit("/", 1)[-1]
+            slug_match = re.match(r"^\d+-(.*?)(?:-(\d{4}))?$", slug)
+            if slug_match:
+                site_title = slug_match.group(1).replace("-", " ")
+                site_year = int(slug_match.group(2)) if slug_match.group(2) else None
+                title_ok = normalize_title(site_title) == normalize_title(expected_title)
+                year_ok = expected_year is None or site_year is None or site_year == expected_year
+                if not (title_ok and year_ok):
+                    raise WhenJumpScareError(
+                        f"WhenJumpScare matched {site_title!r} ({site_year}), "
+                        f"not {expected_title!r} ({expected_year})."
+                    )
+
         page = (await self._get(link)).text
         scares = parse_movie_page(page)
         if not scares:

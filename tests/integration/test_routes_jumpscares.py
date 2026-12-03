@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -27,11 +28,12 @@ async def _film(plex_guid: str = "film-1", tmdb_id: str = "138843", media_type: 
 
 
 class _FakeClient:
-    def __init__(self, scares):
+    def __init__(self, scares, match=None):
         self.find_movie = AsyncMock(return_value=scares)
+        self.match = AsyncMock(return_value=match)
 
 
-async def test_library_search_returns_only_films_with_a_tmdb_id(http_client):
+async def test_library_search_includes_films_without_a_tmdb_id(http_client):
     await _film("film-1", "138843")
     await _film("film-2", "")
     await _film("film-3", "999", media_type="episode")
@@ -40,10 +42,8 @@ async def test_library_search_returns_only_films_with_a_tmdb_id(http_client):
 
     assert resp.status_code == 200
     films = resp.json()["films"]
-    assert [f["plex_guid"] for f in films] == ["film-1"]
-    assert films[0]["tmdb_id"] == "138843"
-    assert films[0]["cached"] == 0
-    assert films[0]["segments"] == 0
+    assert {f["plex_guid"] for f in films} == {"film-1", "film-2"}
+    assert all(f["cached"] == 0 and f["segments"] == 0 for f in films)
 
 
 async def test_library_search_reports_cached_and_imported_state(http_client):
@@ -63,6 +63,32 @@ async def test_library_search_reports_cached_and_imported_state(http_client):
     assert films[0]["segments"] == 1
 
 
+async def test_library_check_runs_in_the_background(http_client):
+    await _film()
+    fake = _FakeClient([
+        whenjumpscare.Jumpscare(start_ms=100_000, severity="high", timestamp="00:01:40")
+    ])
+    with patch(
+        "cleanplex.web.routes.jumpscare_routes.whenjumpscare.get_client",
+        return_value=fake,
+    ):
+        started = await http_client.post(
+            "/api/jumpscares/library/check", json={"limit": 1}
+        )
+        assert started.json()["started"] is True
+        status = started.json()
+        for _ in range(40):
+            status = (await http_client.get("/api/jumpscares/library/check")).json()
+            if not status["running"] and status["done"]:
+                break
+            await asyncio.sleep(0.05)
+
+    assert status["running"] is False
+    assert status["done"] == 1
+    assert status["imported"] == 1
+    assert len(await db.get_segments_for_guid("film-1")) == 1
+
+
 async def test_fetch_jumpscares_applies_fear_segments(http_client):
     await _film()
     scares = [
@@ -80,7 +106,9 @@ async def test_fetch_jumpscares_applies_fear_segments(http_client):
     body = resp.json()
     assert body["scares"] == 2
     assert body["imported"] == 2
-    fake.find_movie.assert_awaited_once_with("138843")
+    fake.find_movie.assert_awaited_once_with(
+        "138843", expected_title="The Conjuring", expected_year=None
+    )
 
     stored = await db.get_segments_for_guid("film-1")
     assert {s["category"] for s in stored} == {"fear"}
@@ -106,13 +134,37 @@ async def test_fetch_jumpscares_replaces_a_previous_fetch(http_client):
     assert len(await db.get_segments_for_guid("film-1")) == 1
 
 
-async def test_fetch_jumpscares_requires_a_tmdb_id(http_client):
+async def test_fetch_jumpscares_falls_back_to_title_search_without_a_tmdb_id(http_client):
     await _film(tmdb_id="")
+    match = whenjumpscare.SearchMatch("138843", "The Conjuring", 2013)
+    fake = _FakeClient(
+        [whenjumpscare.Jumpscare(start_ms=100_000, severity="high", timestamp="00:01:40")],
+        match=match,
+    )
+    with patch(
+        "cleanplex.web.routes.jumpscare_routes.whenjumpscare.get_client",
+        return_value=fake,
+    ):
+        resp = await http_client.post("/api/jumpscares/title/film-1")
 
-    resp = await http_client.post("/api/jumpscares/title/film-1")
+    assert resp.status_code == 200
+    assert resp.json()["matched_by"] == "title search"
+    assert resp.json()["imported"] == 1
+    fake.match.assert_awaited_once_with("The Conjuring", None)
 
-    assert resp.status_code == 409
-    assert "TMDB" in resp.json()["detail"]
+
+async def test_fetch_jumpscares_reports_when_title_search_has_no_match(http_client):
+    await _film(tmdb_id="")
+    fake = _FakeClient([], match=None)
+    with patch(
+        "cleanplex.web.routes.jumpscare_routes.whenjumpscare.get_client",
+        return_value=fake,
+    ):
+        resp = await http_client.post("/api/jumpscares/title/film-1")
+
+    assert resp.status_code == 200
+    assert resp.json()["matched"] is False
+    assert resp.json()["imported"] == 0
 
 
 async def test_fetch_jumpscares_rejects_episodes(http_client):

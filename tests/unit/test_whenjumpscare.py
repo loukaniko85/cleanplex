@@ -88,6 +88,38 @@ def _client(handler) -> wjs.WhenJumpScareClient:
     )
 
 
+async def test_title_search_matches_the_exact_title_and_year():
+    def handler(request):
+        assert request.url.path == "/api/search"
+        return httpx.Response(200, json={"results": [
+            {"id": 530915, "title": "1917", "release_date": "2019-12-25"},
+            {"id": 547729, "title": "1917", "release_date": "1970-01-01"},
+        ]})
+
+    client = _client(handler)
+
+    assert (await client.match("1917", 2019)).tmdb_id == "530915"
+    assert await client.match("1917", 2025) is None
+
+
+async def test_title_search_rejects_fuzzy_results():
+    client = _client(lambda request: httpx.Response(200, json={"results": [
+        {"id": 1, "title": "1917: The Movie", "release_date": "2019-01-01"},
+    ]}))
+
+    assert await client.match("1917", 2019) is None
+
+
+async def test_find_movie_rejects_a_page_for_another_film():
+    client = _client(lambda request: httpx.Response(200, json={
+        "jumpscareCount": 1,
+        "movieLink": "https://example.test/movie/1-wrong-film-2000",
+    }))
+
+    with pytest.raises(wjs.WhenJumpScareError, match="not '1917'"):
+        await client.find_movie("1", expected_title="1917", expected_year=2019)
+
+
 async def test_find_movie_rejects_unreadable_json():
     client = _client(lambda request: httpx.Response(200, text="<html>oops</html>"))
 

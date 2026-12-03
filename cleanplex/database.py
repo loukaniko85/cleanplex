@@ -317,6 +317,16 @@ CREATE TABLE IF NOT EXISTS whenjumpscare_cache (
     scares_json TEXT NOT NULL DEFAULT '[]',
     fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- Text search match for a library film, so title matching is cached even when
+-- Plex has no TMDB id. matched=0 records a recent "no match" to avoid retrying.
+CREATE TABLE IF NOT EXISTS whenjumpscare_matches (
+    plex_guid  TEXT PRIMARY KEY,
+    tmdb_id    TEXT NOT NULL DEFAULT '',
+    title      TEXT NOT NULL DEFAULT '',
+    year       INTEGER,
+    matched    INTEGER NOT NULL DEFAULT 0,
+    checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS plex_markers (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -5916,6 +5926,61 @@ async def get_whenjumpscare_cache(tmdb_id: str) -> dict | None:
     return {"scares": json.loads(row["scares_json"]), "fetched_at": row["fetched_at"]}
 
 
+async def get_whenjumpscare_match(plex_guid: str) -> dict | None:
+    """Return the cached title-search match for a library film."""
+    async with get_connection() as conn:
+        row = await (await conn.execute(
+            "SELECT * FROM whenjumpscare_matches WHERE plex_guid=?", (plex_guid,)
+        )).fetchone()
+    return dict(row) if row else None
+
+
+async def upsert_whenjumpscare_match(
+    plex_guid: str, tmdb_id: str, title: str, year: int | None, matched: bool
+) -> None:
+    """Record a title-search result, including a negative match."""
+    async with get_connection() as conn:
+        await conn.execute(
+            "INSERT INTO whenjumpscare_matches"
+            "(plex_guid, tmdb_id, title, year, matched, checked_at) "
+            "VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) "
+            "ON CONFLICT(plex_guid) DO UPDATE SET "
+            "tmdb_id=excluded.tmdb_id, title=excluded.title, year=excluded.year, "
+            "matched=excluded.matched, checked_at=CURRENT_TIMESTAMP",
+            (plex_guid, tmdb_id, title, year, 1 if matched else 0),
+        )
+        await conn.commit()
+
+
+async def list_movies_for_jumpscare_check(limit: int = 0) -> list[dict]:
+    """Return films whose WhenJumpScare match is missing or stale.
+
+    A positive or negative match is retried after seven days; a cached scare
+    list is refreshed after seven days by the cache layer.
+    """
+    capped = max(0, int(limit))
+    async with get_connection() as conn:
+        rows = await conn.execute_fetchall(
+            """
+            SELECT j.plex_guid, j.title, j.year, j.tmdb_id, j.library_title
+            FROM scan_jobs j
+            LEFT JOIN whenjumpscare_matches m ON m.plex_guid=j.plex_guid
+            LEFT JOIN whenjumpscare_cache w
+              ON w.tmdb_id = CASE
+                   WHEN m.tmdb_id IS NOT NULL AND m.tmdb_id <> '' THEN m.tmdb_id
+                   ELSE j.tmdb_id END
+            WHERE COALESCE(j.ignored,0)=0
+              AND COALESCE(j.media_type,'movie') != 'episode'
+              AND (m.checked_at IS NULL OR m.checked_at < datetime('now','-7 days'))
+              AND (w.fetched_at IS NULL OR w.fetched_at < datetime('now','-7 days'))
+            ORDER BY j.title COLLATE NOCASE
+            LIMIT ?
+            """,
+            (-1 if capped == 0 else capped,),
+        )
+        return [dict(r) for r in rows]
+
+
 # ── Coverage, priority and watched import ─────────────────────────────────────
 
 async def refresh_priority_scores(now: int | None = None) -> None:
@@ -6005,17 +6070,22 @@ async def search_jumpscare_films(query: str = "", limit: int = 20) -> list[dict]
         rows = await conn.execute_fetchall(
             """
             SELECT j.plex_guid, j.title, j.year, j.tmdb_id, j.library_title,
-                   CASE WHEN EXISTS(
-                       SELECT 1 FROM whenjumpscare_cache w WHERE w.tmdb_id=j.tmdb_id
-                   ) THEN 1 ELSE 0 END AS cached,
+                   COALESCE(m.tmdb_id, '') AS matched_tmdb_id,
+                   CASE WHEN COALESCE(m.matched,0)=1 THEN 1 ELSE 0 END AS matched,
+                   CASE WHEN m.checked_at IS NULL THEN 0 ELSE 1 END AS checked,
+                   CASE WHEN w.tmdb_id IS NULL THEN 0 ELSE 1 END AS cached,
                    (SELECT COUNT(*) FROM segments s
                     WHERE s.plex_guid=j.plex_guid
                       AND s.source LIKE 'whenjumpscare:%'
                       AND COALESCE(s.false_positive,0)=0) AS segments
             FROM scan_jobs j
+            LEFT JOIN whenjumpscare_matches m ON m.plex_guid=j.plex_guid
+            LEFT JOIN whenjumpscare_cache w
+              ON w.tmdb_id = CASE
+                   WHEN m.tmdb_id IS NOT NULL AND m.tmdb_id <> '' THEN m.tmdb_id
+                   ELSE j.tmdb_id END
             WHERE COALESCE(j.ignored,0)=0
               AND COALESCE(j.media_type,'movie') != 'episode'
-              AND COALESCE(j.tmdb_id,'') != ''
               AND (? = '%%' OR j.title LIKE ? COLLATE NOCASE)
             ORDER BY j.title COLLATE NOCASE
             LIMIT ?
