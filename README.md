@@ -35,8 +35,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.6.0`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.6.0-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.6.0`, `0.6`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.6.0-gpu`, `0.6-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
