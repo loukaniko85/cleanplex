@@ -65,6 +65,26 @@ async def test_get_sessions_returns_session_list(http_client):
     assert result[0]["user"] == "alice"
 
 
+async def test_get_sessions_returns_the_scan_job_guid_for_browse(http_client):
+    """The Dashboard link must use the scan job's GUID, not the session's possibly different one."""
+    await _title(guid="canonical-guid")
+    mock_client = make_mock_plex_client(sessions=[_active_session(plex_guid="session-guid")])
+
+    with patch("cleanplex.web.routes.sessions.plex_mod.get_client", return_value=mock_client):
+        resp = await http_client.get("/api/sessions")
+
+    assert resp.json()["sessions"][0]["plex_guid"] == "canonical-guid"
+
+
+async def test_get_sessions_keeps_the_session_guid_when_the_title_is_unknown(http_client):
+    mock_client = make_mock_plex_client(sessions=[_active_session(plex_guid="session-guid")])
+
+    with patch("cleanplex.web.routes.sessions.plex_mod.get_client", return_value=mock_client):
+        resp = await http_client.get("/api/sessions")
+
+    assert resp.json()["sessions"][0]["plex_guid"] == "session-guid"
+
+
 async def test_get_sessions_filtering_enabled_default_when_no_filter(http_client):
     """Filtering is ON by default for users with no explicit filter record."""
     sessions = [_active_session(user="bob")]

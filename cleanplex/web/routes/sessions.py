@@ -35,7 +35,17 @@ async def _segments_for_session(session) -> list[dict]:
     return segments
 
 
-async def _filtering_state(session, enabled: bool, prefs_cache: dict[str, dict]) -> str:
+async def _scan_job_for_session(session) -> dict | None:
+    """The scan job for a session, falling back to its rating key when the GUIDs differ."""
+    job = await db.get_scan_job_by_guid(session.plex_guid)
+    if job is None and session.rating_key:
+        job = await db.get_scan_job_by_rating_key(session.rating_key)
+    return job
+
+
+async def _filtering_state(
+    session, enabled: bool, prefs_cache: dict[str, dict], job: dict | None
+) -> str:
     """Say whether this viewer's stream is being cut, and if not, why (#192).
 
     A title is being cut when it has a segment that fires at the viewer's levels. That can
@@ -46,11 +56,6 @@ async def _filtering_state(session, enabled: bool, prefs_cache: dict[str, dict])
     """
     if not enabled:
         return "off"
-    # Same lookup order as the filter engine: session GUIDs can differ from scan GUIDs.
-    job = await db.get_scan_job_by_guid(session.plex_guid)
-    if job is None and session.rating_key:
-        job = await db.get_scan_job_by_rating_key(session.rating_key)
-
     segments = await _segments_for_session(session)
     if session.user not in prefs_cache:
         prefs_cache[session.user] = await db.get_effective_user_category_prefs(session.user)
@@ -89,8 +94,11 @@ async def get_sessions():
     for s in sessions:
         user_filter = all_filters.get(s.user)
         filtering_enabled = user_filter is None or bool(user_filter["enabled"])
+        job = await _scan_job_for_session(s)
         result.append({
             "session_key": s.session_key,
+            # The scan job's GUID is the one Browse uses; the session's own GUID can differ.
+            "plex_guid": (job or {}).get("plex_guid") or s.plex_guid,
             "user": s.user,
             "title": s.full_title,
             "media_type": s.media_type,
@@ -99,7 +107,7 @@ async def get_sessions():
             "client": s.client_title,
             "is_controllable": s.is_controllable,
             "filtering_enabled": filtering_enabled,
-            "filtering_state": await _filtering_state(s, filtering_enabled, prefs_cache),
+            "filtering_state": await _filtering_state(s, filtering_enabled, prefs_cache, job),
             # Same-origin image proxy: the direct Plex URL carries the server token (#183).
             "thumb_url": f"/api/plex-image?path={quote(s.thumb, safe='')}" if s.thumb else "",
         })

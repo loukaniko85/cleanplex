@@ -75,6 +75,7 @@ describe('Dashboard', () => {
   it('displays active session info', async () => {
     const session = {
       session_key: 's1',
+      plex_guid: 'g-session',
       user: 'alice',
       title: 'Inception',
       media_type: 'movie',
@@ -94,6 +95,7 @@ describe('Dashboard', () => {
     renderDashboard()
     await waitFor(() => expect(screen.getByText('Inception')).toBeInTheDocument())
     expect(screen.getByText(/alice/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Inception' })).toHaveAttribute('href', '/browse?title=g-session')
   })
 
   it.each([
@@ -132,6 +134,7 @@ describe('Dashboard', () => {
     })
     renderDashboard()
     await waitFor(() => expect(screen.getByText('Some Movie')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Some Movie' })).toHaveAttribute('href', '/browse?title=g1')
   })
 
   it('puts now playing above the scanner and keeps the queue inside the scanner card (#206)', async () => {
@@ -155,6 +158,7 @@ describe('Dashboard', () => {
     expect(screen.queryByText('Queued Movie')).not.toBeInTheDocument()
     fireEvent.click(toggle)
     expect(screen.getByText('Queued Movie')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Queued Movie' })).toHaveAttribute('href', '/browse?title=q1')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
   })
 

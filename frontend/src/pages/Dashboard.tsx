@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { toast } from '../components/Toast'
 import { useLiveEvent, useLiveRefresh, withScanProgress } from '../api/events'
@@ -8,6 +9,8 @@ import { useT, type TranslationKey } from '../i18n'
 
 interface Session {
   session_key: string
+  /** The scan job's GUID, so the title opens the same page Browse lists. */
+  plex_guid: string
   user: string
   title: string
   media_type: string
@@ -74,6 +77,22 @@ function msToTime(ms: number): string {
 
 // Section label, the same style CollapsibleSection uses on the other pages.
 const SECTION_HEADING = 'text-sm font-semibold text-gray-400 uppercase tracking-wide mb-3'
+
+/** A title on the Dashboard links to its segments page, when the scan GUID is known. */
+function TitleLink({ guid, name, className }: { guid?: string; name: string; className: string }) {
+  const { t } = useT()
+  const title = t('browse_row_show_segments_title', { name })
+  if (!guid) return <span className={className} title={name}>{name}</span>
+  return (
+    <Link
+      to={`/browse?title=${encodeURIComponent(guid)}`}
+      className={`${className} hover:text-hayaa-gold hover:underline`}
+      title={title}
+    >
+      {name}
+    </Link>
+  )
+}
 
 export default function Dashboard() {
   const { t } = useT()
@@ -189,7 +208,7 @@ export default function Dashboard() {
                   />
                 )}
                 <div className="flex-1 min-w-0 flex flex-col">
-                  <p className="font-medium text-gray-100 truncate" title={s.title}>{s.title}</p>
+                  <TitleLink guid={s.plex_guid} name={s.title} className="font-medium text-gray-100 truncate" />
                   <p className="text-sm text-gray-400 mt-0.5 truncate">{s.user} · {s.client}</p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     <FilteringBadge state={s.filtering_state} />
@@ -251,7 +270,7 @@ export default function Dashboard() {
               <div className="border-t border-hayaa-border px-4 py-3 space-y-3">
                 {scanner.active_scans.map(scan => (
                   <div key={scan.guid} className="flex items-center gap-3 text-sm">
-                    <span className="text-gray-200 truncate w-1/3 min-w-0" title={scan.title}>{scan.title}</span>
+                    <TitleLink guid={scan.guid} name={scan.title} className="text-gray-200 truncate w-1/3 min-w-0" />
                     <div className="flex-1 h-1.5 bg-hayaa-border rounded-full overflow-hidden">
                       <div
                         className="h-full bg-hayaa-gold rounded-full transition-all duration-1000"
@@ -294,7 +313,7 @@ export default function Dashboard() {
                             ? <Tv size={13} className="text-faint flex-shrink-0" />
                             : <Film size={13} className="text-faint flex-shrink-0" />
                         }
-                        <span className="flex-1 text-gray-300 truncate">{item.title}</span>
+                        <TitleLink guid={item.guid} name={item.title} className="flex-1 text-gray-300 truncate" />
                         {item.content_rating && (
                           <span className="text-xs text-muted flex-shrink-0">{item.content_rating}</span>
                         )}
