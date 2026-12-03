@@ -11,7 +11,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 ## What this build adds
 
 - **VideoSkip Exchange** as a second source. Search the free exchange and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue is mirrored locally and refreshed every 24 hours.
-- **SkipDB and WhenJumpScare.** SkipDB's daily dump adds intro, recap, outro and preview timings. WhenJumpScare fear markers are fetched on demand and cached for seven days, never bulk-copied.
+- **SkipDB.** Its daily dump adds intro, recap, outro and preview timings.
+- **WhenJumpScare.** Matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required — then applies human-timed fear markers. A rate-limited background sweep checks the library, verifies the matched title/year before applying, and caches matches and no-matches for seven days. The catalogue is never mirrored.
 - **Coverage page.** Every title's source state (local, imported, community, available, missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
 - **Watched import folder.** Drop `.skp` / `.edl` / `.mcf` / `.txt` files in one folder; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
 - **Priority scanning.** Currently and recently watched titles run first, then recently added ones. *Prioritise selected* on Coverage makes a manual choice win.
@@ -192,11 +193,25 @@ Ways to import:
 - **Browse.** Open a title's segments and use *Import skip files* to upload a file or paste a list.
 - **VideoSkip page.** Search the exchange and apply a file with one click; an optional bounded queue fetches missing titles.
 - **Watched folder.** Set the folder on the Coverage page (inside `CLEANPLEX_DATA`, e.g. `/data/import`); filenames like `Film (2020).skp` match by title and year. A sidecar `.json` can supply `title` or `year`. Successful files move to `done/`.
-- **Jump scares (films).** Cleanplex matches library films by **title/year** against WhenJumpScare's own search — no TMDB id is required. Opening the VideoSkip page starts a rate-limited background sweep over the library, applying human-timed fear markers and recording both matches and no-match results. Results are cached for seven days; the page shows `N fear`, `no scares`, `no match` or `not checked`.
+- **Jump scares (films).** Matched from the library by title/year; see below.
 
 Imported timings are checked against the title's runtime, and files whose cues land far outside it are rejected. Overlapping same-category ranges merge; different categories stay separate. A rescan only replaces detector output, so imports, subtitles and manual segments survive.
 
 Cleanplex imports skip files but never exports its own detections as cutting lists.
+
+### Jump scares (films)
+
+WhenJumpScare publishes human-timed fear markers. Cleanplex:
+
+- Searches **WhenJumpScare's own title index**; a library TMDB id is optional, not required.
+- Accepts only an exact normalized title plus the same release year (or ±1 for metadata differences). Fuzzy results are rejected, because a wrong remake is worse than no match.
+- Verifies the movie page's title/year slug before applying anything.
+- Applies the markers as category `fear`, action skip, at one request per second.
+- Starts a background sweep over the library when the **VideoSkip** page opens. Progress shows checked / matched / no-match / failed; the task continues server-side if the tab closes.
+- Caches both matches and no-matches for seven days. A film is skipped while its result is fresh.
+- Shows `N fear`, `no scares`, `no match`, `matched` or `not checked` in the picker. Selecting a film fetches it immediately; **Fetch missing** covers the visible list; **Check library** starts the whole sweep manually.
+
+`fear` follows the viewer's profile level: Kids (3) and Teens (2) apply it; Adults (0) does not unless their level is raised.
 
 ## Detection and tuning
 
@@ -236,7 +251,8 @@ Profanity comes from subtitles: matching lines become `mute` segments, tagged wi
 - **Dashboard** — active streams, controllability, scanner state, queue and recent skips. *Skip* seeks a controllable client; the badge says whether a stream is being cut and why not.
 - **Browse** — libraries, shows, seasons, movies and episodes in one tree. Search, filters (actors, rating, year, scan date, status), sorting, bulk scan/ignore/delete, per-title segment and marker views, manual add, imports, previews and jump-to-segment.
 - **Analytics** — detections per label, skip history, accuracy and false positives, with list and gallery views.
-- **Coverage** — source status per title, resolve and prioritise actions, watched-import state.
+- **VideoSkip** — search the exchange and import a file, and the jump-scare picker: title/year matching, automatic library sweep, progress and per-film status.
+- **Coverage** — source status per title, resolve and prioritise actions, the watched-import folder setting, and *Scan now*.
 - **System** — inference and hardware, host load/memory/uptime, queue, recent errors, disk, caches, and maintenance.
 - **Settings** — Plex connection, users, playback, scan scope/schedule, detectors, segments, imports, performance, community sync and maintenance.
 
