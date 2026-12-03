@@ -136,6 +136,7 @@ export default function VideoSkip() {
   const [jsQuery, setJsQuery] = useState('')
   const [jsFilms, setJsFilms] = useState<JsFilm[]>([])
   const [jsFilm, setJsFilm] = useState<JsFilm | null>(null)
+  const [jsResultsVisible, setJsResultsVisible] = useState(false)
   const [jsSearching, setJsSearching] = useState(false)
   const [jsLoading, setJsLoading] = useState(false)
   const [jsBulk, setJsBulk] = useState<{ done: number; total: number } | null>(null)
@@ -146,6 +147,7 @@ export default function VideoSkip() {
   // Abort any in-flight search when a new one starts or the page unmounts so a
   // slow older response cannot overwrite a newer one's results.
   const searchAbort = useRef<AbortController | null>(null)
+  const jsSearchAbort = useRef<AbortController | null>(null)
 
   const refresh = async () => {
     setLoading(true)
@@ -195,7 +197,10 @@ export default function VideoSkip() {
   }, [])
 
   // Kill any in-flight search when the page unmounts.
-  useEffect(() => () => searchAbort.current?.abort(), [])
+  useEffect(() => () => {
+    searchAbort.current?.abort()
+    jsSearchAbort.current?.abort()
+  }, [])
 
   const run = async (
     key: string,
@@ -319,13 +324,19 @@ export default function VideoSkip() {
     if (!film.cached && film.segments === 0) void fetchJumpscares(film.plex_guid)
   }
 
-  const searchJsFilms = async () => {
+  const searchJsFilms = async (showResults = false) => {
+    jsSearchAbort.current?.abort()
+    const controller = new AbortController()
+    jsSearchAbort.current = controller
+    if (showResults) setJsResultsVisible(true)
     setJsSearching(true)
     setJsError('')
     try {
       const r = await api.get<{ films: JsFilm[] }>(
         `/api/jumpscares/library?q=${encodeURIComponent(jsQuery.trim())}`,
+        { signal: controller.signal },
       )
+      if (controller.signal.aborted) return
       setJsFilms(r.films)
       if (r.films.length === 1) {
         selectJsFilm(r.films[0])
@@ -334,9 +345,10 @@ export default function VideoSkip() {
         setJsGuid('')
       }
     } catch (e) {
+      if (controller.signal.aborted || (e as { name?: string })?.name === 'AbortError') return
       setJsError(e instanceof Error ? e.message : 'Could not search your library.')
     } finally {
-      setJsSearching(false)
+      if (!controller.signal.aborted) setJsSearching(false)
     }
   }
 
@@ -367,6 +379,16 @@ export default function VideoSkip() {
     void searchJsFilms()
     api.get<JsCheck>('/api/jumpscares/library/check').then(setJsCheck).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    const q = jsQuery.trim()
+    if (!q) {
+      setJsResultsVisible(false)
+      return
+    }
+    const timer = setTimeout(() => { void searchJsFilms(true) }, 250)
+    return () => clearTimeout(timer)
+  }, [jsQuery])
 
   useEffect(() => {
     if (!jsCheck?.running) return
@@ -734,20 +756,24 @@ export default function VideoSkip() {
       <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
         <h2 className="text-sm font-semibold text-gray-200">Jump scares (films)</h2>
         <p className="mt-1 text-xs text-muted">
-          Search your library; Cleanplex resolves the film and its TMDB id. Selecting a
-          result fetches it automatically. On-demand lookups only, cached for a few days.
+          Search your library; Cleanplex matches by title/year against WhenJumpScare —
+          no TMDB id needed. Opening this page starts the automatic library check;
+          selecting a result fetches it immediately.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <input
             value={jsQuery}
-            onChange={e => setJsQuery(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && searchJsFilms()}
-            placeholder="Search your films…"
+            onChange={e => {
+              setJsQuery(e.target.value)
+              if (!e.target.value.trim()) setJsResultsVisible(false)
+            }}
+            onKeyDown={e => e.key === 'Enter' && searchJsFilms(true)}
+            placeholder="Search your films by title…"
             className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2 text-sm text-gray-100 placeholder-faint"
           />
           <button
-            onClick={searchJsFilms}
-            disabled={jsSearching}
+            onClick={() => searchJsFilms(true)}
+            disabled={jsSearching || !jsQuery.trim()}
             className="btn-outline text-xs"
           >
             {jsSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
@@ -755,7 +781,7 @@ export default function VideoSkip() {
           </button>
           <button
             onClick={fetchMissing}
-            disabled={jsSearching || jsLoading || !!jsBulk || jsPending === 0}
+            disabled={!jsResultsVisible || jsSearching || jsLoading || !!jsBulk || jsPending === 0}
             className="btn-outline text-xs"
           >
             {jsBulk ? `Fetching ${jsBulk.done}/${jsBulk.total}…` : `Fetch missing (${jsPending})`}
@@ -783,7 +809,7 @@ export default function VideoSkip() {
           Check library searches WhenJumpScare by title/year at one request per second; a large
           library can take a while. Already checked films are skipped for seven days.
         </p>
-        {jsFilms.length > 0 && (
+        {jsResultsVisible && jsFilms.length > 0 && (
           <div className="mt-2 max-h-48 divide-y divide-hayaa-border/60 overflow-y-auto rounded-lg border border-hayaa-border">
             {jsFilms.map(f => (
               <button

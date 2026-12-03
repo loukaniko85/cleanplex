@@ -5965,10 +5965,7 @@ async def list_movies_for_jumpscare_check(limit: int = 0) -> list[dict]:
             SELECT j.plex_guid, j.title, j.year, j.tmdb_id, j.library_title
             FROM scan_jobs j
             LEFT JOIN whenjumpscare_matches m ON m.plex_guid=j.plex_guid
-            LEFT JOIN whenjumpscare_cache w
-              ON w.tmdb_id = CASE
-                   WHEN m.tmdb_id IS NOT NULL AND m.tmdb_id <> '' THEN m.tmdb_id
-                   ELSE j.tmdb_id END
+            LEFT JOIN whenjumpscare_cache w ON w.tmdb_id = m.tmdb_id
             WHERE COALESCE(j.ignored,0)=0
               AND COALESCE(j.media_type,'movie') != 'episode'
               AND (m.checked_at IS NULL OR m.checked_at < datetime('now','-7 days'))
@@ -6080,10 +6077,7 @@ async def search_jumpscare_films(query: str = "", limit: int = 20) -> list[dict]
                       AND COALESCE(s.false_positive,0)=0) AS segments
             FROM scan_jobs j
             LEFT JOIN whenjumpscare_matches m ON m.plex_guid=j.plex_guid
-            LEFT JOIN whenjumpscare_cache w
-              ON w.tmdb_id = CASE
-                   WHEN m.tmdb_id IS NOT NULL AND m.tmdb_id <> '' THEN m.tmdb_id
-                   ELSE j.tmdb_id END
+            LEFT JOIN whenjumpscare_cache w ON w.tmdb_id = m.tmdb_id
             WHERE COALESCE(j.ignored,0)=0
               AND COALESCE(j.media_type,'movie') != 'episode'
               AND (? = '%%' OR j.title LIKE ? COLLATE NOCASE)

@@ -28,7 +28,7 @@ async def _film(plex_guid: str = "film-1", tmdb_id: str = "138843", media_type: 
 
 
 class _FakeClient:
-    def __init__(self, scares, match=None):
+    def __init__(self, scares, match=whenjumpscare.SearchMatch("138843", "The Conjuring", None)):
         self.find_movie = AsyncMock(return_value=scares)
         self.match = AsyncMock(return_value=match)
 
@@ -48,6 +48,7 @@ async def test_library_search_includes_films_without_a_tmdb_id(http_client):
 
 async def test_library_search_reports_cached_and_imported_state(http_client):
     await _film("film-1", "138843")
+    await db.upsert_whenjumpscare_match("film-1", "138843", "The Conjuring", None, True)
     await db.upsert_whenjumpscare_cache("138843", [])
     await db.insert_segments_bulk(
         "film-1", "The Conjuring",

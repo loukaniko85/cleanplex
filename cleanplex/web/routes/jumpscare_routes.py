@@ -47,29 +47,27 @@ async def _resolve_and_apply(job: dict) -> dict:
         expected_year = stored.get("year") or year
         matched_by = "saved title match"
     else:
-        tmdb_id = str(job.get("tmdb_id") or "").strip()
-        expected_title = title
-        expected_year = year
-        matched_by = "Plex TMDB id"
-        if not tmdb_id:
-            match = await whenjumpscare.get_client().match(title, year)
-            if match is None:
-                await db.upsert_whenjumpscare_match(plex_guid, "", "", None, False)
-                return {
-                    "imported": 0,
-                    "scares": 0,
-                    "source": "",
-                    "title": title,
-                    "matched": False,
-                    "message": "WhenJumpScare has no film with that title and year.",
-                }
-            tmdb_id = match.tmdb_id
-            expected_title = match.title
-            expected_year = match.year
-            matched_by = "title search"
-            await db.upsert_whenjumpscare_match(
-                plex_guid, tmdb_id, match.title, match.year, True
-            )
+        # The library TMDB id is not used: Plex metadata can be wrong or the
+        # site may not index that id. Matching always goes through the site's
+        # own title search.
+        match = await whenjumpscare.get_client().match(title, year)
+        if match is None:
+            await db.upsert_whenjumpscare_match(plex_guid, "", "", None, False)
+            return {
+                "imported": 0,
+                "scares": 0,
+                "source": "",
+                "title": title,
+                "matched": False,
+                "message": "WhenJumpScare has no film with that title and year.",
+            }
+        tmdb_id = match.tmdb_id
+        expected_title = match.title
+        expected_year = match.year
+        matched_by = "title search"
+        await db.upsert_whenjumpscare_match(
+            plex_guid, tmdb_id, match.title, match.year, True
+        )
 
     try:
         scares = await whenjumpscare_cache.get_scares(

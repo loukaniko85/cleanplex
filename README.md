@@ -35,8 +35,8 @@ This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazm
 
 Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.8`, `0.5`
-- GPU (amd64): `gpu-latest`, `gpu`, `0.5.8-gpu`, `0.5-gpu`
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.9`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.9-gpu`, `0.5-gpu`
 
 The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
@@ -78,7 +78,7 @@ Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explic
 The Community Apps template installs upstream's image. For this fork:
 
 - **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
-- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.8`) or add a container manually.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.9`) or add a container manually.
 - Point *Plex appdata* at Plex's appdata folder.
 - Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
 
