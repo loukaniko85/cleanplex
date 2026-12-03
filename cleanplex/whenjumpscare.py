@@ -57,6 +57,14 @@ class WhenJumpScareError(RuntimeError):
     """The service is unreachable or returned an unusable page."""
 
 
+class WhenJumpScareNotFound(WhenJumpScareError):
+    """The search result has no movie page; treat it as a negative match."""
+
+
+class WhenJumpScareMismatch(WhenJumpScareError):
+    """The site page is for a different title/year; treat it as a negative match."""
+
+
 @dataclass(frozen=True)
 class Jumpscare:
     """One timestamped scare, normalized to milliseconds."""
@@ -188,7 +196,9 @@ class WhenJumpScareClient:
                     response = await self._http.get(url)
                     self._last_request = time.monotonic()
                     if response.status_code == 404:
-                        raise WhenJumpScareError("WhenJumpScare has no page for that id.")
+                        raise WhenJumpScareNotFound(
+                            "WhenJumpScare has no page for that id."
+                        )
                     if response.status_code == 429 or response.status_code >= 500:
                         last_error = WhenJumpScareError(
                             f"WhenJumpScare returned HTTP {response.status_code}"
@@ -301,7 +311,7 @@ class WhenJumpScareClient:
                 title_ok = normalize_title(site_title) == normalize_title(expected_title)
                 year_ok = expected_year is None or site_year is None or site_year == expected_year
                 if not (title_ok and year_ok):
-                    raise WhenJumpScareError(
+                    raise WhenJumpScareMismatch(
                         f"WhenJumpScare matched {site_title!r} ({site_year}), "
                         f"not {expected_title!r} ({expected_year})."
                     )

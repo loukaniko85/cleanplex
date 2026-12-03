@@ -30,11 +30,11 @@ def _runtime_warning(segments: list[dict], duration_ms: int) -> str | None:
 
 
 async def _resolve_and_apply(job: dict) -> dict:
-    """Match one library film to WhenJumpScare and apply its fear markers.
+    """Match one library film to WhenJumpScare and apply its jump-scare markers.
 
-    The library's TMDB id is used when present, but it is not required: the
-    site's own title search is the fallback. A positive or negative match is
-    stored so a full library check does not repeat the same lookup.
+    Matching always uses the site's own title search; the library's TMDB id is
+    not required. A positive or negative match is stored so a full library
+    check does not repeat the same lookup.
     """
     plex_guid = job["plex_guid"]
     title = job.get("title") or ""
@@ -73,6 +73,20 @@ async def _resolve_and_apply(job: dict) -> dict:
         scares = await whenjumpscare_cache.get_scares(
             tmdb_id, expected_title=expected_title, expected_year=expected_year
         )
+    except (whenjumpscare.WhenJumpScareNotFound, whenjumpscare.WhenJumpScareMismatch) as exc:
+        # The search result has no movie page, or the page is for a different
+        # title/year. That is a negative match, not a transient failure: store it
+        # so the sweep does not retry it for seven days.
+        await db.upsert_whenjumpscare_match(plex_guid, "", "", None, False)
+        logger.info("No usable WhenJumpScare page for '%s': %s", title, exc)
+        return {
+            "imported": 0,
+            "scares": 0,
+            "source": "",
+            "title": title,
+            "matched": False,
+            "message": "WhenJumpScare has no usable page for this film.",
+        }
     except whenjumpscare.WhenJumpScareError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

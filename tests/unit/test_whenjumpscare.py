@@ -116,8 +116,15 @@ async def test_find_movie_rejects_a_page_for_another_film():
         "movieLink": "https://example.test/movie/1-wrong-film-2000",
     }))
 
-    with pytest.raises(wjs.WhenJumpScareError, match="not '1917'"):
+    with pytest.raises(wjs.WhenJumpScareMismatch, match="not '1917'"):
         await client.find_movie("1", expected_title="1917", expected_year=2019)
+
+
+async def test_find_movie_reports_a_missing_page_as_not_found():
+    client = _client(lambda request: httpx.Response(404, text="not found"))
+
+    with pytest.raises(wjs.WhenJumpScareNotFound, match="no page"):
+        await client.find_movie("999999")
 
 
 async def test_find_movie_rejects_unreadable_json():

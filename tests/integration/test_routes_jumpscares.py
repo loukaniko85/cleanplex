@@ -168,6 +168,24 @@ async def test_fetch_jumpscares_reports_when_title_search_has_no_match(http_clie
     assert resp.json()["imported"] == 0
 
 
+async def test_fetch_jumpscares_records_a_missing_site_page_as_no_match(http_client):
+    await _film()
+    fake = _FakeClient([])
+    fake.find_movie.side_effect = whenjumpscare.WhenJumpScareNotFound(
+        "WhenJumpScare has no page for that id."
+    )
+    with patch(
+        "cleanplex.web.routes.jumpscare_routes.whenjumpscare.get_client",
+        return_value=fake,
+    ):
+        resp = await http_client.post("/api/jumpscares/title/film-1")
+
+    assert resp.status_code == 200
+    assert resp.json()["matched"] is False
+    assert resp.json()["imported"] == 0
+    assert (await db.get_whenjumpscare_match("film-1"))["matched"] == 0
+
+
 async def test_fetch_jumpscares_rejects_episodes(http_client):
     await _film(media_type="episode")
 
