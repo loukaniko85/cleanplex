@@ -2,356 +2,238 @@
 
 # Cleanplex
 
-**Repository:** https://github.com/loukaniko85/Cleanplex · **Releases:** https://github.com/loukaniko85/Cleanplex/releases
+**Repo:** https://github.com/loukaniko85/Cleanplex · **Releases:** https://github.com/loukaniko85/Cleanplex/releases · **Images:** `ghcr.io/loukaniko85/cleanplex`
 
-> This is the loukaniko85 fork of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). It adds local VideoSkip/SkipDB mirrors, a WhenJumpScare cache, a coverage command center, watched-folder imports, priority scanning, per-user profiles and safeguards for imported segments; the front door, community sync and scanning pipeline are upstream's work. Docker images for this fork are published as `ghcr.io/loukaniko85/cleanplex`. Cleanplex is independent of Plex and is not made or endorsed by Plex.
+Cleanplex watches Plex playback and, for the accounts you choose, skips or mutes the parts of a film or episode that contain nudity, profanity or other flagged content. Scenes are found ahead of time by scanning your library, or imported from skip files other people made; playback is only a database lookup.
 
-A home server service that watches your Plex streams and, for the accounts you choose, **skips or mutes** the parts of a film that contain nudity or profanity. The scenes are found ahead of time by scanning your library (or imported from skip files other people have made); at playback time it is only a database lookup.
+This is the **loukaniko85 fork** of [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, front door and community service come from upstream; this fork adds the sources, security hardening, UI and operational pieces below. Cleanplex is independent of Plex and is not made or endorsed by Plex.
 
-## What this fork adds
+## What this build adds
 
-Upstream's v0.2.5 rewrite moved filtering into an nginx front door and replaced the old sync with a community service. That made several of our earlier additions redundant, so this fork keeps only the ones that still add something. Everything upstream does — the [front door](#stream-filtering-for-every-client-front-door), community sync, local scanning with SigLIP, the false-positive verifier and the web UI — is unchanged; this fork is released as **0.5.2** and adds:
+- **VideoSkip Exchange** as a second source. Search the free exchange and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue is mirrored locally and refreshed every 24 hours.
+- **SkipDB and WhenJumpScare.** SkipDB's daily dump adds intro, recap, outro and preview timings. WhenJumpScare fear markers are fetched on demand and cached for seven days, never bulk-copied.
+- **Coverage page.** Every title's source state (local, imported, community, available, missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
+- **Watched import folder.** Drop `.skp` / `.edl` / `.mcf` / `.txt` files in one folder; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
+- **Priority scanning.** Currently and recently watched titles run first, then recently added ones. *Prioritise selected* on Coverage makes a manual choice win.
+- **System page and maintenance.** Inference provider, available providers, ffmpeg decoders, load/memory/uptime, queue, recent scan errors, disk and cache sizes. From here you can reset all scan results or delete downloaded detection models to start clean.
+- **Manual segments.** Add a start/end range, category and skip/mute action from a title's expanded row, next to file and paste import.
+- **Per-user profiles.** Adults, Teens, Kids or Custom on each user's row; a preset turns filtering on and sets the category levels.
+- **GPU inference (optional).** The `-gpu` image uses CUDA for NudeNet and SigLIP when available, with automatic CPU fallback. The normal image stays CPU-only.
+- **Imports that survive a rescan.** A rescan replaces detector output only; imported, subtitle, manual and external segments are kept.
+- **Additive merging with provenance.** Overlapping same-category ranges are merged and every source is recorded; different categories stay separate so each viewer's strictness still decides.
+- **Security hardening.** Loopback admin by default, optional Basic auth, read-only containers with dropped capabilities, digest-pinned images, Trivy/Dependabot automation, and token-free access logs. See [Security](#security).
 
-- **VideoSkip Exchange as a second skip source.** Search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded `.skp` file from the *VideoSkip* page, or let a bounded background queue fetch missing titles. The catalogue index is mirrored locally and refreshed every 24 hours; matching prefers IMDb/TMDB IDs, then title + year or show + season/episode. See [Importing Skip Files](#importing-skip-files).
-- **SkipDB and WhenJumpScare.** SkipDB's open daily dump adds intro/recap/outro/preview timings. WhenJumpScare fear markers are fetched on demand and cached per film for seven days, never bulk-copied.
-- **Coverage command center.** A `/coverage` page shows every title's state (local, imported, community, available or missing), filters, and a bounded *Resolve selected* action that tries VideoSkip, SkipDB and a local scan.
-- **Watched import folder.** Point `import_watch_dir` at a folder of `.skp`/`.edl`/`.mcf`/`.txt` files; matching titles are imported once, successful files move to `done/`, and ambiguous names are reported instead of guessed.
-- **Priority scanning.** The queue runs currently watched and recently watched titles first, then recently added ones; *Prioritise selected* on Coverage makes a manual choice win.
-- **System status page.** Inference provider and available providers, ffmpeg hardware decoders, host load/memory/uptime, scan queue, recent scan errors, disk space and per-cache sizes, with confirmed clearing of thumbnails/posters/previews/hover (models and feedback frames are protected).
-- **Maintenance actions.** Reset every scan result and requeue the library, or delete the downloaded NudeNet 640m/SigLIP weights so the next scan fetches them again.
-- **Manual segment add.** Add a start/end range, category and skip/mute action directly from a title’s expanded row, alongside paste/upload import.
-- **Community reads without an account.** Accepted Hayaa claims are pulled anonymously every six hours; signing in is only for contributing scans, votes and verification.
-- **Optional GPU inference.** The `-gpu` image uses CUDA for NudeNet and SigLIP when available, with automatic CPU fallback. The normal image stays CPU-only.
-- **Per-user filtering profiles.** Pick Adults (the default), Teens, Kids or Custom on each user's row; choosing a preset enables filtering and applies its levels. See [Users](#users-under-settings).
-- **Additive segment merging with provenance.** Overlapping same-category ranges from several sources are merged and both sources recorded in `sources`; different categories stay separate so each user's strictness still decides what fires. Shared claims are left untouched.
-- **Rescan keeps your imports.** A rescan only replaces detector output — imported, subtitle, manual and external segments survive.
-- **External IDs from Plex.** IMDb/TMDB IDs are stored on library sync so the external lookups above can match accurately.
+## How it works
 
-The rest of this document describes this fork. For the behavior we share with upstream, upstream's [documentation site](https://nazmolla.github.io/Cleanplex/) is still useful — but its install instructions build upstream, not this fork.
+1. **Scan.** `ffmpeg` samples frames (5 s by default) inside the scan window. NudeNet finds exposed body parts; SigLIP optionally re-checks frames NudeNet passed. Flagged frames become segments, refined around the strongest frame. Titles with an imported skip file are not scanned.
+2. **Direct playback.** Cleanplex polls Plex, and for a controllable client it seeks past a segment or lowers the volume, then verifies on the next tick that playback actually moved. No ML runs during playback.
+3. **Front door.** Clients that accept no remote commands (Plex Web, phones, Apple TV) are filtered by nginx in front of Plex: the filtered ranges are removed from the HLS stream itself.
+4. **Web UI.** Dashboard, Browse, Segments, Markers, Analytics, Coverage, System and Settings. Everything updates live over Server-Sent Events.
 
-## About
+## Quick start
 
-### What Cleanplex is for
+Docker is the supported install for this fork. The images include ffmpeg, nginx and the frontend; nothing else needs installing.
 
-Cleanplex skips or mutes the parts of a film that some viewers would rather not see or hear, using detections made on your own machine. You choose who is filtered and how strict the filter is; everyone else watches the original stream.
+- CPU (multi-arch): `latest`, `cpu-latest`, `0.5.3`, `0.5`
+- GPU (amd64): `gpu-latest`, `gpu`, `0.5.3-gpu`, `0.5-gpu`
 
-### The vision
+The web UI has no login by default. Do not publish port 7979 to the internet without setting `CLEANPLEX_AUTH_PASSWORD` and HTTPS (see [Security](#security)).
 
-Films are one of the things families most enjoy together, and also one of the hardest to share: a single scene can make a whole evening uncomfortable. Cleanplex exists so that people can watch what they love, with whoever they love, without that worry.
+### Docker: new setup (Plex and Cleanplex together)
 
-- **Your home, your standards.** You decide, for each person who watches, what gets skipped or muted. Nothing is imposed, and nothing changes for viewers you do not filter.
-- **Private by design.** Your library is scanned on your own server. Titles, file names and frames never leave it.
-- **Better together.** Scanning takes hours, so servers can choose to share what they found through community sync. The more people share, the faster everyone's library becomes watchable, and the more accurate each segment gets.
-- **Free and open.** No subscriptions, no accounts with a streaming service, and the code is open for anyone to read.
+```bash
+git clone https://github.com/loukaniko85/Cleanplex.git
+cd Cleanplex
+cp .env.example .env      # set MEDIA_PATH, optionally PLEX_CONFIG, PUID, PGID, TZ
+docker compose up -d
+```
 
-## How It Works
+Claim Plex at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. The compose file joins Plex's network and publishes Plex's port through the front door.
 
-### 1. Pre-scan (background analysis)
-New titles are queued and scanned inside the **scan window** (23:00–06:00 by default), a few at a time:
-- `ffmpeg` extracts a frame every **Scan Frame Interval** (5 s by default), using the machine's hardware video decoder when it has one
-- Each frame goes through [NudeNet](https://github.com/notAI-tech/NudeNet), a local ONNX body-part detector (the bundled 320n model, or the larger 640m)
-- Optionally, frames NudeNet passed over are judged by a second, whole-frame model, **SigLIP**, to catch scenes NudeNet misses (see [Detection Pipeline](#detection-pipeline-and-accuracy))
-- Flagged frames are grouped into **segments**; each flagged window is then re-sampled every 500 ms so the thumbnail is the strongest frame and the segment covers the whole scene
-- A segment's severity comes from what was detected, and the optional **false-positive verifier** can reject detections that look like ones you have rejected before
-- Titles with an imported skip file are never scanned, and subtitles are scanned for profanity without touching a frame (see below)
-- Scan time depends on the frame interval, worker count and hardware decoding; everything runs locally, nothing is uploaded
+### Docker: Plex already exists
 
-### 2. Real-time playback monitoring
-While someone watches, the service polls Plex (every 5 s by default, tighter as a stream approaches a segment):
-- Checks whether a filtered user's position is entering a flagged segment, widened by the **pre/post buffers** (3 s each by default)
-- Sends a seek past the whole segment (or lowers the volume for a `mute` segment) and verifies on the next tick that the client really moved
-- This is a database lookup; no ML runs at playback time
+Remove the `32400:32400` port mapping from your Plex container, then use [docker/compose.existing-plex.yml](docker/compose.existing-plex.yml). It publishes 32400 itself and reaches Plex by container name (`PLEX_HOST`, `PLEX_NETWORK`).
 
-### 3. Web UI
-A full browser interface at `http://your-server:7979`. Every page updates live: the server pushes changes (scans, new segments, synced titles, skips, active streams, user and marker changes) over Server-Sent Events, so nothing needs a manual refresh. Pages: Dashboard, Library, Segments, Markers, Analytics, Users and Settings (see [Web UI Pages](#web-ui-pages)).
+### Docker: Plex on host networking
 
-### 4. Plex integration
-Cleanplex also writes a short **"Cleanplex scan:" block into each scanned title's Plex summary** (status, segment count and what found them, false positives and corrections). It is refreshed a couple of seconds after scans, deletes, false-positive marks, relabels and imports, and only touches its own block.
+Use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables redirect for the container's lifetime and needs a kernel with nftables. Many Synology models do not have it; use the existing-Plex file there.
 
-## Requirements
+### GPU inference (optional, amd64)
 
-- Python 3.11+
-- `ffmpeg` and `ffprobe` installed on the server
-- Plex Media Server on the same network
-- A Plex authentication token
-- For filtering every client ([front door](#stream-filtering-for-every-client-front-door)): Cleanplex on the same machine as Plex, and `nginx` with the stream module (macOS: `brew install nginx`; Debian/Ubuntu: `apt install nginx-full`; Fedora: `dnf install nginx nginx-mod-stream`; Windows: nginx for Windows)
-
-## Installation
-
-**Docker is the supported install for this fork.** The image below includes everything listed above; if you cannot use Docker, install from [source](#advanced-install-from-source). Upstream's one-line installer downloads upstream's release bundle, so it will not install this fork's features.
-
-The web UI has no login and listens on `http://localhost:7979` by default; exposing it to your LAN lets anyone on the network change your settings. The [front door](#stream-filtering-for-every-client-front-door) filters TVs, phones and Plex Web through Plex's own port, so it needs no change to the UI address. Update a source install by pulling this repository and rebuilding the frontend, or a Docker install with `docker compose pull && docker compose up -d`.
-
-### Docker (NAS, Unraid, Synology, QNAP, TrueNAS, any Docker host)
-
-The image `ghcr.io/loukaniko85/cleanplex:0.5.2` (also tagged `:0.4`, `:cpu-latest` and `:latest`) needs no manual setup. It ships nginx **1.30.8 from the official nginx.org stable repository**, pinned in the Dockerfile, instead of the older distro nginx. On first start it reads Plex's URL, token and certificate from Plex's config folder, starts the front door, turns enforcement on and switches Plex Relay and DLNA off (set `CLEANPLEX_CONFIGURE_PLEX=false` to leave Plex's settings alone).
-
-**New setup (Plex and Cleanplex together):** set `MEDIA_PATH` (and optionally `PLEX_CONFIG`, `PUID`, `PGID`, `TZ`) in a `.env` file and run `docker compose up -d` with [docker-compose.yml](docker-compose.yml). Claim the server at `http://<host>:32400/web`; Cleanplex is at `http://<host>:7979`. Cleanplex joins Plex's network, and the host's port 32400 goes to the front door, so every client passes it.
-
-**You already run Plex in Docker:** remove the `32400:32400` port line from your Plex container, then use [docker/compose.existing-plex.yml](docker/compose.existing-plex.yml). It publishes 32400 itself and reaches Plex by container name (`PLEX_HOST`, `PLEX_NETWORK`).
-
-**Plex uses host networking:** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds an nftables rule on the host for the lifetime of the container and needs a kernel with nftables (many Synology models do not have it; use the existing-plex file there).
-
-**Unraid:** the Community Apps template installs upstream's image. To use this fork, copy [docker-compose.yml](docker-compose.yml) onto the host — it already points at `ghcr.io/loukaniko85/cleanplex:0.5.2` — or add a container manually with that image. Use host networking, as Unraid's Plex does, with `NET_ADMIN` for the redirect. Point *Plex appdata* at Plex's appdata folder and mount your media at the same path Plex uses (add one *Media* entry per Plex media mount). If your Plex is in bridge mode, use the existing-Plex compose file instead.
-
-**Home Assistant:** upstream's [ha-cleanplex](https://github.com/nazmolla/ha-cleanplex) integration (HACS custom repository) works with this fork too — it only polls the web API. It shows scan queue, progress, streams and front door state, and can pause scanning.
-
-Rules for every layout:
-- Mount the Plex config folder read-only at `/plex-config` and set `CLEANPLEX_PLEX_DATA=/plex-config`; the container runs as that folder's owner (override with `PUID`/`PGID`).
-- Mount media at the **same path Plex sees it at**: Plex reports file paths and Cleanplex opens them to scan.
-- Plex creates its certificate only after the server is claimed; until then Cleanplex waits and retries, and the web UI works.
-- To skip the front door entirely (scan and mark only) set `CLEANPLEX_FRONTDOOR=0`.
-- Updating: `docker compose pull && docker compose up -d`. The database lives in the `cleanplex-data` volume.
-
-**GPU inference (optional, amd64):** install the NVIDIA Container Toolkit, then add [docker/compose.gpu.yml](docker/compose.gpu.yml):
+Install the NVIDIA Container Toolkit, then:
 
 ```bash
 docker compose -f docker-compose.yml -f docker/compose.gpu.yml up -d
 ```
 
-The overlay uses `ghcr.io/loukaniko85/cleanplex:gpu-latest`, reserves the NVIDIA GPU, and sets `CLEANPLEX_INFERENCE_DEVICE=auto`. The GPU image pins `onnxruntime-gpu==1.26.0` because this image ships CUDA 12.8; newer PyPI releases default to CUDA 13. Bump the CUDA base and onnxruntime pin together. CUDA is used only when onnxruntime exposes `CUDAExecutionProvider`; otherwise scans fall back to CPU. Pick **CPU** or **CUDA** under Settings → Detection & Performance: an explicit choice there wins over the container's `CLEANPLEX_INFERENCE_DEVICE` default, which only fills in while the setting is **auto**. **Hardware video decoding is a separate setting**: the GPU overlay does not change ffmpeg decode, and a device pass-through is needed for NVDEC/VAAPI. The GPU image is amd64-only; the normal multi-arch image is unchanged.
+The overlay uses `ghcr.io/loukaniko85/cleanplex:gpu-latest` and exposes all GPUs so NVDEC works on multi-GPU hosts. The GPU image pins `onnxruntime-gpu==1.26.0` for CUDA 12.8; bump the CUDA base and the ORT pin together. CUDA is used only when onnxruntime exposes `CUDAExecutionProvider`, otherwise scans fall back to CPU.
 
-**Multi-GPU hosts:** do not pass a single GPU by UUID if you also need ffmpeg NVDEC. There is a known NVIDIA/ffmpeg issue where `CUDAExecutionProvider` works but `cuvidGetDecoderCaps` returns `CUDA_ERROR_NO_DEVICE`. Set `NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=all`, then use `CUDA_VISIBLE_DEVICES` to choose the inference GPU. The GPU overlay does this by default; on Unraid, set the template’s NVIDIA Visible Devices field to `all` rather than a single GPU UUID.
+Choose **CPU** or **CUDA** under Settings → Detection & Performance. An explicit choice wins over the container's `CLEANPLEX_INFERENCE_DEVICE=auto` default. **Hardware video decoding is a separate setting**: the GPU overlay does not change ffmpeg decode, and the device must be passed through for NVDEC/VAAPI.
 
-### Advanced: install from source
+**Multi-GPU hosts:** do not pass a single GPU by UUID if you also need ffmpeg NVDEC. A known NVIDIA/ffmpeg issue makes `CUDAExecutionProvider` work while `cuvidGetDecoderCaps` returns `CUDA_ERROR_NO_DEVICE`. Expose all GPUs, then constrain CUDA to one index with `CUDA_VISIBLE_DEVICES`. On Unraid, set the template's NVIDIA Visible Devices field to `all`.
+
+### Unraid
+
+The Community Apps template installs upstream's image. For this fork:
+
+- **Plex on host networking (common on Unraid):** use [docker/compose.host-network.yml](docker/compose.host-network.yml). It adds `NET_ADMIN` and the nftables 32400→32480 redirect.
+- **Plex in bridge mode:** copy [docker-compose.yml](docker-compose.yml) (it points at `ghcr.io/loukaniko85/cleanplex:0.5.3`) or add a container manually.
+- Point *Plex appdata* at Plex's appdata folder.
+- Mount media at the **same path Plex sees it at**. Add one media entry per Plex mount.
+
+The container runs as the owner of the Plex config folder; override with `PUID`/`PGID`. Plex creates its certificate only after the server is claimed; until then Cleanplex waits and retries, and the web UI still works.
+
+### Source install
 
 <details>
-<summary>For developers, or if you cannot use Docker (needs Python, Node.js and a terminal)</summary>
+<summary>Developers, or hosts that cannot run Docker</summary>
 
-#### 1. Clone the repository
+Requires Python 3.11+, Node.js, `ffmpeg`/`ffprobe`, and Plex on the same network.
 
 ```bash
 git clone https://github.com/loukaniko85/Cleanplex.git
 cd Cleanplex
-```
-
-#### 2. Install Python dependencies
-
-```bash
 pip install -e .
-```
-
-#### 3. Build the frontend (optional — required for the web UI)
-
-```bash
-cd frontend
-npm install
-npm run build
-cd ..
-```
-
-#### 4. Run
-
-```bash
+cd frontend && npm install && npm run build && cd ..
 python -m cleanplex
 ```
 
-Open `http://localhost:7979` in your browser and configure your Plex connection in **Settings**.
-
-#### 5. Install as a service
-
-**macOS** (LaunchDaemon, runs as a regular user, default `server`; re-running updates the code and restarts it):
+Service installers:
 
 ```bash
-sudo bash scripts/install-macos-service.sh [run_user]
-tail -f ~/.cleanplex/cleanplex.log          # rotated log of the run user
+sudo bash scripts/install-macos-service.sh [run_user]   # macOS
+sudo cp cleanplex.service /etc/systemd/system/ && \
+  sudo systemctl daemon-reload && sudo systemctl enable --now cleanplex  # Linux
+./deploy.sh user@host [remote_dir]                      # remote Linux over SSH
 ```
 
-If launchd answers `Bootstrap failed: 5` right after an update, the old process was still exiting: wait a few seconds and run `sudo launchctl bootstrap system /Library/LaunchDaemons/com.homeserv.cleanplex.plist`.
+On Windows, run `start.bat` and run it as the same account as Plex so the front door can read Plex's certificate.
 
-**Linux (systemd)**
-
-```bash
-sudo cp cleanplex.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now cleanplex
-sudo journalctl -u cleanplex -f   # View logs
-```
-
-To install on a remote Linux host over SSH (Python, Node and the frontend build included): `./deploy.sh user@host [remote_dir]`.
-
-**Windows**: run `start.bat`, or register `.venv\Scripts\cleanplex.exe` as a service (for example with NSSM). Run it as the same account as Plex so the front door can read Plex's certificate.
-
-#### 6. Filter every client (optional)
-
-Plex's 2026 apps and Plex Web accept no remote commands, so live skipping only reaches a few players. To filter every client, install the [front door](#stream-filtering-for-every-client-front-door) on the Plex machine:
+The front door is optional on a source install:
 
 ```bash
 sudo bash scripts/frontdoor/install.sh              # macOS / Linux
+sudo bash scripts/frontdoor/install.sh --uninstall
 ```
 
-On Windows, run `scripts\frontdoor\install-windows.ps1` in an elevated PowerShell.
+Windows: run `scripts\frontdoor\install-windows.ps1` in an elevated PowerShell.
 
 </details>
 
-## Configuration
+### Updating
 
-All configuration is done via the **web UI** at `http://your-server:7979/settings`, grouped into sections (Plex Connection, Users, Playback, Stream Filtering, Scan Scope & Schedule, NudeNet Detection, SigLIP Fallback, Segments, Community Sync). No config files to edit.
+```bash
+docker compose pull && docker compose up -d
+```
 
-| Setting | Default | Description |
+The database lives in the `cleanplex-data` volume. Source installs: `git pull`, then rebuild the frontend and restart.
+
+## The front door
+
+Plex's 2026 apps and Plex Web accept no remote commands, so live skipping cannot reach them. The front door fixes that for every client, in or out of the house.
+
+- Plex's port 32400 is redirected to nginx on 32480. nginx uses Plex's own `plex.direct` certificate, so encrypted connections keep working, and streams video straight from Plex.
+- For a filtered viewer playing a title with ranges their levels skip, Cleanplex refuses direct play, asks Plex for HLS and removes those ranges from the playlist. When keyframes are indexed the video is copied, not re-encoded, so 4K/HDR/Dolby Vision survive; otherwise Plex re-encodes.
+- **Fail closed:** the original file, downloads and progressive/DASH streams of such a title are refused for that viewer. A filtered stream of a flagged title that bypassed the front door is stopped with a message.
+- Everyone else, and unflagged titles, play exactly as before, direct play included.
+
+Settings → **Stream Filtering**:
+
+| Setting | Default | Notes |
 |---|---|---|
-| Plex Server URL | — | e.g. `http://192.168.1.10:32400` |
-| Plex Token | — | Your Plex authentication token |
-| Community sync service URL | — | Community sync API, https (plain http only to this machine, for the service's dev server) |
-| Community sign-in URL | — | Sign-in (OAuth) host for the community service, https |
-| Stream check interval | 5s | Longest wait between checks of Plex's active streams: stops filtered streams that bypassed the front door, updates the Dashboard, and drives fallback skipping (checks tighten near a segment) |
-| Confidence Threshold | 0.6 | NudeNet score threshold (0–1). Lower = more sensitive. |
-| NudeNet Model | 320n | `320n` is bundled and fastest; `640m` is larger and more accurate, downloaded once on first use (or pre-download it in the same section) |
-| Scan Frame Interval | 5000 ms | How often a frame is sampled while scanning. Lower catches shorter scenes but scans slower |
-| Hardware video decoding | on | Use the machine's video decoder for scans when it has one (much faster on 4K HEVC); a file it cannot decode falls back to software |
-| Per-Label Thresholds | blank | Optional per-label NudeNet threshold (NudeNet Detection section). A blank label uses the Confidence Threshold. Stored in `label_thresholds` |
-| Seek before / Seek after | 3000 ms each | Fallback skipping only: how far a segment is widened before its start and after its end (`pre_buffer_ms`, `post_buffer_ms`), so the flagged content is never briefly shown and the filter does not re-trigger on the tail. Streams the front door edits are cut at the exact segment edges |
-| Profanity Wordlist | built-in | JSON array of words the subtitle scanner mutes. Empty uses the bundled list |
-| Skip Event Retention | 90 days | How long skip history is kept before being pruned at startup |
-| Scan Window | 23:00–06:00 | Time window when background scanning runs; *Scan now* ignores it |
-| Library Exclusions | none | Libraries that are not scanned or synced |
-| Hover Previews | on | Render a short silent loop of each active segment, played when you hover its thumbnail (~20–40 KB each, stored in `~/.cleanplex/hover`) |
-| Hover previews when idle | on | Also render hover previews as soon as the scan queue is empty and nothing is scanning, not only inside the window below; stops when a scan starts |
-| Hover Preview Window | 00:00–07:00 | When the hover preview job runs (Settings → Schedule). It renders one segment at a time, picks up segments it has not done yet, and removes files of deleted segments |
-| Scanner Workers | 2 | Number of parallel scans (higher = more CPU/memory usage) |
-| Detector Labels | — | Select which nudity types to detect (and skip). Only selected labels trigger skips |
-| SigLIP Fallback | off | Second, whole-frame check that runs only on frames NudeNet did not flag, to catch scenes it misses. Follows Detector Labels. Downloads ~815 MB of model files on first use. Its segments have source `siglip`, and their severity follows the label they are tagged with |
-| SigLIP Threshold | 0.3 | Share (0–1) of a frame's match that must go to enabled-label descriptions. Separate from Confidence Threshold. Higher = fewer, surer hits |
-| Per-label SigLIP thresholds | blank | Optional threshold per label; a SigLIP hit is judged by the label it is tagged with. Blank uses the SigLIP Threshold. Stored in `siglip_label_thresholds` |
-| False-positive verifier | off | Filters detections that look like ones you rejected; train it and pick a level (5/10/20% of good segments you accept losing) in Settings → SigLIP Fallback. Stored in `verifier_loss_pct`, model in `models/verifier.npz`. See [Detection Pipeline](#detection-pipeline-and-accuracy) |
-| Ignore end credits | on | SigLIP is not run on frames at or after the title's Plex credits marker, since text-heavy credit screens are read as nudity. NudeNet still runs. No marker, no effect |
-| Inference threads | 0 (auto) | onnxruntime threads per scan worker (`inference_threads`, API only). Auto leaves about one worker's share of CPU free for Plex and the web UI |
-| SigLIP Consecutive Frames | 2 | SigLIP-only hits must repeat on this many consecutive sampled frames before a segment is created |
-| Segment Merge Gap | 12000 ms | Flagged frames closer than this are merged into one segment |
-| Minimum Hits Per Segment | 1 | Flagged frames a cluster needs to be kept. Raise it to cut false positives |
-| Refinement Step | 500 ms | After a segment is found, its window is re-sampled this finely so the thumbnail is the highest-scoring frame and the segment also covers scene frames the coarse scan stepped over. Segments only ever grow; 0 turns it off. The card shows the time the thumbnail frame was taken at (Settings → Segments). Segments found before this existed are refined by a background job inside the scan window, one at a time (no rescan needed); Settings → Segments shows how many are still waiting |
-| Content Ratings | — | Only scan and filter titles matching your selected ratings. `NR` also covers titles Plex reports as "Not Rated" or "Unrated" |
+| Mute segments in filtered streams | Leave | An HLS playlist cannot lower volume: profanity is either cut like a skip or left in |
+| Stop streams that bypassed the front door | On | Acts only after the front door is installed |
+| Plex Relay / DLNA | off | Both bypass the front door; keep them off for filtered viewers |
 
-## Detection Pipeline and Accuracy
+Limits: the viewer sees a shortened timeline; scrub-bar preview thumbnails are not filtered; downloads made before the front door are unfiltered.
 
-**NudeNet** finds body parts and gives each a confidence. A frame is flagged when a label you enabled under *Detector Labels* reaches its threshold (the global *Confidence Threshold*, or a per-label override). Covered labels are not scanned by default.
+## Skip sources and imports
 
-**SigLIP fallback** (off by default; downloads ~815 MB on first use) catches scenes NudeNet misses: wide, dim or partly hidden frames. It only runs on frames NudeNet did *not* flag, and, unless *Ignore end credits* is turned off, never after the title's Plex credits marker (credit rolls read as nudity). It embeds the whole frame once and compares it with short text descriptions ("bare buttocks", "people having sex", but also counter-examples like "a couple fully clothed in bed", "end credits scrolling text", "a landscape"). The frame's score is the share of probability that lands on descriptions of labels you enabled, so clothed or ordinary scenes pull it down. A hit is tagged with the existing label whose own descriptions scored highest, is judged by that label's SigLIP threshold, and must repeat on *SigLIP Consecutive Frames* sampled frames before it becomes a segment. SigLIP segments are marked as such (source `siglip`) so you can tell them apart and threshold them separately.
-
-**Segments** group flagged frames closer together than the *Segment Merge Gap* (12 s). A cluster needs *Minimum Hits* flagged frames to be kept. Severity follows the labels (see [Categories, severity and actions](#categories-severity-and-actions)).
-
-**False-positive verifier** (off by default) is a small filter trained on *your* verdicts. Frames you marked as false positives are compared with frames of segments you kept, using SigLIP's image embedding, and a separate classifier per detector **and label** (for example SigLIP hits on `BUTTOCKS_EXPOSED`) learns what your rejects look like. A label that does not yet have at least 30 rejected and 30 kept examples has no model, so its detections are never rejected; rejections you made under one label cannot affect another. At scan time a flagged segment whose peak frame looks like them is **rejected**: stored inactive, with its frame, under Analytics → False positives (filter *Rejected by the verifier*), where the undo button restores a wrong rejection. Setup: mark false positives as you review, then Settings → SigLIP Fallback → *Train* (needs at least 30 false positives and 30 kept segments for a label, and SigLIP's models), pick a level, save, and rescan (*Rescan Titles → scanned by an older scanner*). The level is how many good segments you accept losing: **5% Gentle, 10% Balanced, 20% Strict**. Retrain after you have marked more.
-
-### Tuning accuracy
-
-1. Review segments and mark wrong ones as false positives (the thumbs-down on a segment); correct wrong labels with the tag button. Both are kept as feedback.
-2. Open **Analytics → Accuracy** to see, per detector and label, how often detections were marked false and the mean scores of kept versus marked ones.
-3. Raise the threshold of labels with a high false-positive rate (Settings → NudeNet Detection / SigLIP Fallback → per-label thresholds). Raising a threshold also drops some real detections, so move it a little at a time. SigLIP is weakest on the genital labels, where it reacts to the scene rather than the body part; give those a high threshold or leave the label out of Detector Labels, which stops both detectors flagging it.
-4. Train the verifier (above) to catch what thresholds cannot, such as clothed bed scenes, swimming, credits and skin close-ups.
-5. Rescan to apply new settings to titles already scanned: Settings → *Rescan Titles* with *Scanned by an older scanner* after an update, or *Titles that have segments*.
-
-Detection is statistical: expect some misses and some false positives, and review what matters to you. Imported skip files are human-graded and are the most accurate source where they exist.
-
-## Segment Expansion & Skip Logic
-
-**Default behavior:** When a segment is detected (e.g., 30s–60s), Cleanplex automatically:
-1. **Widens the segment** by the Pre and Post Buffer settings → 27s–63s at the 3000ms defaults
-2. **Monitors with a lookahead** of one poll interval — the filter triggers before the widened start to absorb polling latency
-3. **Skips to 27s** and holds the block until playback reaches 63s
-
-Polling tightens automatically as a stream approaches a segment, so skips land accurately without
-polling Plex hard the rest of the time. Every skip is verified on the next tick: a client that
-accepts the command without actually moving is recorded as a failure and re-probed.
-
-### Categories, severity and actions
-
-Segments carry a **category** (nudity, sex, violence, language, drugs, fear, commercial, …), a
-**severity** (low/medium/high) and an **action**:
-
-| Action | Behaviour |
-|---|---|
-| `skip` | Seeks past the segment |
-| `mute` | Drops the volume for the segment and restores it after — used for profanity |
-
-Each user gets a 0–4 level per category (Off, Severe only, Moderate and up, Mild and up,
-Everything). A segment fires when *level + severity* exceeds 4 (minimal 1, low 2, medium 3,
-high 4), so level 4 filters everything in that category and level 0 filters nothing. Every
-category starts at level 4 when filtering is on; lowering or turning one off is always an explicit choice, and
-changing one category never affects the others.
-
-**Scanner segments get their severity from the detected label**, so a level has a concrete meaning
-for nudity:
-
-| Detected | Severity | Skipped at level |
+| Format | Extension | Use |
 |---|---|---|
-| Exposed genitalia, exposed female breast | high | 1, 2, 3, 4 |
-| Exposed buttocks, anus, belly | medium | 2, 3, 4 |
-| Covered genitalia, covered female breast | low | 3, 4 |
-| Everything else: other covered parts, feet, armpits, faces, male chest | minimal | 4 |
+| VideoSkip | `.skp` | Categories, severity and skip/mute actions |
+| Kodi / MPlayer EDL | `.edl` | `start end action`; 0 cut, 1 mute, 2 scene, 3 commercial |
+| MovieContentFilter | `.mcf` | Spec 1.1.0's category tree |
+| Pasted list | `.txt` | Lines such as `00:12:30 - 00:13:05 nudity` |
 
-Imported skip files use MovieContentFilter's low, medium and high, which keep their order.
+Ways to import:
 
-A segment with several labels takes the highest. Covered labels are not scanned by default; enable
-them under Detector Labels if level 3 should skip them. Imported segments keep the severity their
-author set. If the detector names the wrong thing, use the tag button on a segment to correct its
-labels: the severity follows, the correction is kept as feedback next to the detector's original
-labels, and a rescan of the same window keeps it.
+- **Sidecar.** Put `movie.skp` (or `.edl` / `.mcf`) next to `movie.mkv`. It is imported when the title is first discovered and the ML scan is skipped.
+- **Browse.** Open a title's segments and use *Import skip files* to upload a file or paste a list.
+- **VideoSkip page.** Search the exchange and apply a file with one click; an optional bounded queue fetches missing titles.
+- **Watched folder.** Set `import_watch_dir`; filenames like `Film (2020).skp` match by title and year. A sidecar `.json` can supply `imdb_id`, `title` or `year`.
+- **Jump scares.** Fetch human-timed fear markers from WhenJumpScare; results are cached for seven days.
 
-`blank` and `blur` appear in some imported files but are **not supported**: Plex exposes playback
-position and volume, not the video stream. Those segments are logged and ignored rather than
-misapplied as skips.
+Imported timings are checked against the title's runtime, and files whose cues land far outside it are rejected. Overlapping same-category ranges merge; different categories stay separate. A rescan only replaces detector output, so imports, subtitles and manual segments survive.
 
-## Importing Skip Files
+Cleanplex imports skip files but never exports its own detections as cutting lists.
 
-Cleanplex reads skip files produced by other tools. **A title with an imported file is never
-ML-scanned**, so this is by far the cheapest way to fill your library.
+## Detection and tuning
 
-| Format | Extension | Notes |
+**NudeNet** is the local body-part detector. A frame is flagged when an enabled label reaches its threshold (the global confidence threshold, or a per-label override). The bundled `320n` model is fastest; `640m` is larger and downloads on first use.
+
+**SigLIP fallback** (off by default, ~815 MB) re-checks frames NudeNet passed, catching wide, dim or partly hidden scenes. It compares the whole frame with text descriptions and only fires on enabled labels, repeated over consecutive frames. It is skipped at/after the Plex credits marker because credits read as nudity.
+
+**False-positive verifier** (off by default) learns from your verdicts. Mark wrong segments as false positives and correct labels; then train it under Settings → SigLIP Fallback. A label needs at least 30 rejected and 30 kept examples before it gets a model. The level (5/10/20%) is how many good segments you accept losing.
+
+Practical tuning:
+
+1. Review segments; thumbs-down wrong ones and correct wrong labels. Both are kept as feedback.
+2. Check **Analytics → Accuracy** for false-positive rates and mean scores per detector and label.
+3. Raise per-label thresholds where false positives cluster. Move a little at a time; raising also drops real hits.
+4. Train the verifier for things thresholds cannot separate, such as clothed bed scenes, swimming and credits.
+5. Use *Rescan Titles → scanned by an older scanner* after changing detection settings.
+
+Detection is statistical. Imported human-graded files are the most accurate source where they exist.
+
+## Users and strictness
+
+Each Plex account can be filtered independently. A profile sets a 0–4 level per category; a segment fires when *level + severity* exceeds 4.
+
+| Severity | Examples | Skipped at level |
 |---|---|---|
-| VideoSkip | `.skp` | Categories, 1–3 severity, and skip/mute/blank handling. The VideoSkip Exchange has ~563 movies and ~110 series, free and without an account |
-| Kodi / MPlayer EDL | `.edl` | `start end action`; 0 cut, 1 mute, 2 scene marker, 3 commercial. |
-| MovieContentFilter | `.mcf` | Spec 1.1.0, ~130 hierarchical categories. |
-| Pasted list | `.txt` | Loose `00:12:30 - 00:13:05 nudity` lines, for lists that have no machine format |
+| high | exposed genitalia, exposed female breast | 1–4 |
+| medium | exposed buttocks, anus, belly | 2–4 |
+| low | covered genitalia, covered female breast | 3–4 |
+| minimal | feet, armpits, faces, male chest | 4 |
 
-Two ways in:
+Imported files use MovieContentFilter's low/medium/high. A multi-label segment takes its highest severity. `blank` and `blur` actions appear in some files but cannot be applied through Plex; they are logged and ignored.
 
-- **Sidecar** — drop `movie.skp` (or `.edl` / `.mcf`) next to `movie.mkv`. It is imported when the
-  title is first discovered and the scan is skipped entirely.
-- **Browse** — open a title's *Segments* view and use the import box to upload a file or paste a list.
-- **VideoSkip page** — search the free [VideoSkip Exchange](https://videoskip.org/exchange/) and apply a human-graded file with one click; optionally let a bounded background queue fetch missing titles. Matching uses IMDb/TMDB IDs when Plex supplies them, otherwise title + year or show + season/episode.
-- **Jump scares** — fetch human-timed fear markers for films from [WhenJumpScare](https://www.whenjumpscare.com/). Looked-up films are cached for seven days; the catalogue is never bulk-mirrored.
-- **Watched folder** — set `import_watch_dir` and drop files into it. Filenames like `Film (2020).skp` match by title and year; a sidecar `.json` can supply `imdb_id`, `title` or `year`. Files are imported once and moved to `done/`.
+Profanity comes from subtitles: matching lines become `mute` segments, tagged with the audio track's language so a dub is not muted in the wrong places. Violence, drugs and fear have no local detector; import files where humans graded them.
 
-Imported timings are authored against a specific cut of a film. Cleanplex checks them against the
-title's runtime and warns when they do not line up, since an extended edition will throw every
-timestamp out. Automatic lookups also reject files whose cues land far outside the runtime.
+## Web UI
 
-External sources are **additive**: overlapping same-category ranges are merged and both sources
-are retained, while different categories stay separate so per-user strictness still decides what
-fires. A rescan only replaces detector output — imported, subtitle, manual and external segments
-survive it.
+- **Dashboard** — active streams, controllability, scanner state, queue and recent skips. *Skip* seeks a controllable client; the badge says whether a stream is being cut and why not.
+- **Browse** — libraries, shows, seasons, movies and episodes in one tree. Search, filters (actors, rating, year, scan date, status), sorting, bulk scan/ignore/delete, per-title segment and marker views, manual add, imports, previews and jump-to-segment.
+- **Analytics** — detections per label, skip history, accuracy and false positives, with list and gallery views.
+- **Coverage** — source status per title, resolve and prioritise actions, watched-import state.
+- **System** — inference and hardware, host load/memory/uptime, queue, recent errors, disk, caches, and maintenance.
+- **Settings** — Plex connection, users, playback, scan scope/schedule, detectors, segments, imports, performance, community sync and maintenance.
 
-Cleanplex imports skip files but never exports segments, so its detections and synced segments cannot be redistributed as cutting lists.
-
-## Profanity Filtering
-
-Subtitles are scanned against a configurable wordlist and matching lines become **muted** segments —
-no frames, no inference, seconds per title. Matching uses word boundaries with suffix handling, so
-"shitting" is caught while "classic" is not.
-
-Because the timings come from one audio track, these segments are tagged with that track's language
-and only fire when it is the one playing; a dubbed track is left alone rather than muted in the
-wrong places.
-
-Violence, gore, drugs and frightening content have **no local detector** — NudeNet covers nudity
-only. Those categories are populated by importing skip files, where humans have already graded them.
-
-## Finding Your Plex Token
-
-1. Sign in to Plex Web
-2. Browse to any media item
-3. Click the three-dot menu → **Get Info** → **View XML**
-4. The URL will contain `?X-Plex-Token=XXXXXX`
+Per-user profiles are on each user's row: **Adults** (default), **Teens**, **Kids** or **Custom**. Choosing a preset enables filtering and sets levels; editing a level by hand marks the profile Custom.
 
 ## Security
 
-Once saved, the token is never sent back to the browser: Settings shows "Saved. Leave blank to keep it", and saving with the field empty keeps the stored token.
+This fork is built to be safe to run next to Plex on a home network. It does not claim to be a hardened internet-facing service: the admin UI has no login unless you add one, so network isolation is the first control.
 
-**The web UI and API have no login by default.** Anyone who can reach port 7979 can change settings, scan, import files and delete segments. The fork is packaged with 7979 bound to `127.0.0.1` in the bridge compose files; do not publish it without protection. If you need remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) to require HTTP Basic authentication on the whole UI, API and MCP endpoint, and put it behind HTTPS. Cross-origin API calls are refused unless you list the origin in `CLEANPLEX_CORS_ORIGINS`.
+**What this build adds over a plain upstream install:**
 
-**Only publish Plex's port 32400, not 7979.** The nginx front door only proxies Plex paths; it does not expose the Cleanplex admin API. Its access log is written to `${CLEANPLEX_DATA}/logs/cleanplex-nginx-access.log` for CrowdSec or another log ingester. The format deliberately logs the path but **not the query string**, because Plex clients put `X-Plex-Token` there. Error logs are beside it as `cleanplex-nginx-error.log`.
+| Layer | Protection |
+|---|---|
+| Admin surface | Bridge compose files bind 7979 to `127.0.0.1`; optional HTTP Basic auth covers the whole UI, API and MCP endpoint; cross-origin API access is refused unless allowlisted |
+| Exposure | Only Plex's 32400 is published. The front door proxies Plex paths only; it cannot reach the admin API. 7979, 7981 and 32480–32482 are loopback/internal and should be blocked at the host firewall |
+| Containers | Read-only root filesystem, `no-new-privileges`, all capabilities dropped except the five the entrypoint needs, 256 MB `/tmp` tmpfs, PID and log limits. The host-network variant adds only `NET_ADMIN` |
+| Logs and client identity | Query strings are stripped so `X-Plex-Token` never reaches a log; `X-Forwarded-For` / `X-Real-IP` preserve the real client for Plex and CrowdSec |
+| Supply chain | Base images pinned by digest, nginx pinned by package version, weekly rebuild, Trivy image scan with SARIF, Dependabot for Docker/pip/npm/Actions, and a weekly nginx stable bump |
+| Data safety | Scans run locally; the Plex token is never returned to the browser; model, feedback and cache deletion is explicit and protected; maintenance actions refuse to run during a scan; no Docker socket is mounted |
 
-**Real client IP and CrowdSec.** For remote viewers the front door sends `X-Forwarded-For` and `X-Real-IP` to Plex. Plex does adopt the address — its log says `Using X-Forwarded-For: 1.2.3.4 as remote address` — but Plex's `Completed:`/`Request:` lines always record the **socket peer**, which is the Cleanplex container. CrowdSec's Plex parsers read those lines, so they see `172.x.x.x`. **Read the front-door access log instead**, where the first field is the real client:
+The strongest controls are network isolation and, if you expose the UI, Basic auth. This is not a WAF or a TLS terminator: put the admin UI behind HTTPS. Scanning is local; community sync is opt-in and sends only time ranges, labels and votes keyed by a file fingerprint — never titles, paths, frames or preferences.
+
+**The UI and API have no login by default.** Anyone who can reach 7979 can change settings, scan, import and delete. For remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) and put it behind HTTPS. Cross-origin API calls are refused unless listed in `CLEANPLEX_CORS_ORIGINS`.
+
+**Only publish Plex's 32400.** The front door proxies Plex paths only; it does not expose the admin API. Block 7979, 7981 and 32480–32482 from the internet. Keep a default-deny inbound policy and use CrowdSec/bouncers for repeat offenders.
+
+**CrowdSec and the real client IP.** The front door sends `X-Forwarded-For` and `X-Real-IP` to Plex, and Plex adopts the address (`Using X-Forwarded-For: … as remote address`). Plex's `Completed:`/`Request:` lines still log the socket peer — the Cleanplex container — so a Plex-log parser sees `172.x.x.x`. **Read the front-door access log instead**, where the first field is the real client:
 
 ```yaml
 # /etc/crowdsec/acquis.d/cleanplex.yaml (path on the CrowdSec host)
@@ -361,292 +243,99 @@ labels:
   type: nginx
 ```
 
-Use the `crowdsecurity/nginx` collection (or your existing nginx parser) so generic HTTP scenarios keep working. The log is written in nginx combined format; the query string is deliberately stripped so `X-Plex-Token` never reaches CrowdSec.
+Use `crowdsecurity/nginx` or your existing nginx parser. The log is nginx combined format; query strings are stripped so `X-Plex-Token` never reaches CrowdSec.
 
+**Container hardening.** The compose files drop all capabilities except `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`, set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and log size. The host-network variant adds only `NET_ADMIN` for the redirect. Never use `--privileged` or mount the Docker socket.
 
-**Container hardening.** The compose files drop all Linux capabilities except the five the entrypoint needs to chown `/data` and drop to PUID/PGID (`cap_add: CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID`), set `no-new-privileges`, mount the root filesystem read-only with a 256 MB `/tmp`, and limit PIDs and Docker log size. The host-network variant adds back only `NET_ADMIN`, which nftables needs for the 32400 redirect.
+**Image hygiene.** Base images are digest-pinned and nginx is pinned by package version. CI rebuilds weekly and after advisories, scans images with Trivy, uploads SARIF, and lets Dependabot propose base-image, pip, npm and Actions updates. A weekly workflow checks nginx.org stable and commits the bump; it does not follow mainline.
 
-**Host firewall / CrowdSec.** Only publish 32400. Block 7979, 7981 and 32480–32482 from the internet; 7979 is already loopback-bound in the bridge compose files, but the host firewall is the backstop. CrowdSec can ingest `cleanplex-nginx-access.log` from the container's `logs/` folder: it has client IP, method, path, status and user agent, and deliberately no query string or referrer (Plex tokens). Keep the host's default-deny inbound policy; use CrowdSec bouncers for repeat offenders, and rate-limit at the host/reverse proxy if you expose the UI.
-
-**Image hygiene.** Base images are pinned by digest, nginx by exact package version. CI rebuilds weekly and after security advisories, runs Trivy image scanning and uploads SARIF, and Dependabot proposes base-image, pip, npm and GitHub Actions updates. A weekly `nginx-update` workflow checks nginx.org stable and opens a PR when a newer stable nginx package exists; it never follows mainline. Run `trivy image ghcr.io/loukaniko85/cleanplex:latest` locally if you want an immediate scan. Avoid `--privileged`; never mount the Docker socket into this container.
-
-## Web UI Pages
-
-#### Dashboard
-- **Active streams** — Shows all users currently watching, with playback position and controllability status
-- **Scanner status** — Number of workers active, queue size, and which titles are currently being scanned
-- **Recent skips** — Every recorded skip and mute (paged, with a total), with optional from/to date filters; failed actions are flagged. History is kept for `skip_event_retention_days`
-
-#### Browse
-Titles, segments and Plex markers share one page. The sidebar lists your libraries; the main list always shows what is inside the current level (libraries, shows, seasons, movies, episodes) in the same rows, and clicking a row opens it. *Titles / Segments / Markers* choose what is listed for that level, and a movie or episode opens on its own page with its segments and markers. The level and view are part of the address, so a level can be bookmarked; the old `/library`, `/segments` and `/markers` addresses open Browse.
-
-- **Search and filters** — the search box is always in the toolbar; *Filters* opens the rest below it, and active filters show as chips you can remove. While a filter is active the list shows the matches directly (a show whose name matches as one row, episodes with their show and season beside them). Filters: name, **actors** (the cast and the actors' photos are copied from Plex in the background; search the list, order it by most titles, name or most segments, and pick several actors, matching titles with any or all of them), rating, release-year range, scan-date range, scan status and ignored titles. The numbers in the tree count the titles that pass them
-- **Sort** — date added, scan date, name, release year or segments, with the direction spelled out (*Newest first / Oldest first*); defaults to date added, newest first
-- **Segments at any level** — the Segments view lists every segment of the matching titles as rows with a 240 px frame (hover plays the preview, click opens the player), with segment filters in the same panel: state (active, marked false positive, rejected by the verifier), what found it, and label. Import sits behind *Import skip files* on a title's page
-- **Bulk actions** — tick titles, shows or seasons (or *select all filtered*) to scan, ignore, un-ignore or delete the segments of the selection; deleting segments of a whole title, show or selection asks first
-- **Import skip files** — Upload `.skp` / `.edl` / `.mcf`, or paste a timestamp list. There is no export
-- **Browse all titles** with scan status icons
-- **Trigger scans** per title or entire library
-- **"Scan Now"** to prioritize a title — moves it to the front of the scanning queue for immediate processing
-- **Scan completion timestamps** — shows when each title finished scanning
-
-#### Browse: segments
-- **Live scanner banner** — shows which titles are currently being scanned with progress bars
-- **Segment details** — Timestamp range, confidence score, a thumbnail from the detected scene, and what found it (e.g. *NudeNet 640m*, *SigLIP*, *Subtitles*, *VideoSkip (.skp)*)
-- **Delete false positives** — Remove incorrectly flagged segments
-- **File cleanup** — Deleting a segment (or a title's segments, a rescan, or an import that replaces them) removes its thumbnail and hover preview. A sweep at startup and every 6 hours removes thumbnails, hover previews and feedback frames nothing references (older than an hour), and the saved data of removed titles (see *Removed titles*). The preview clip and poster caches are pruned by age and size (see *Data, Backups & Maintenance*). Feedback frames kept for false-positive and relabel verdicts are never removed
-- **Right-click to rescan** — On a movie, episode, season or show: *Rescan now* or *Rescan tonight* (queued for the scan window). On a show, season or library the first pair covers only its listed titles that have segments, so it rescans those listed episodes; *Rescan whole show now / tonight* and *whole season now / tonight* queue every non-ignored episode, including ones with no segments; right-clicking a library offers *Rescan whole library tonight* (finished and failed titles, scheduled only, never jumped to the front)
-- **Failed scans** — At library level in Browse, *Retry failed* (the round-arrow button): every failed title of the library is queued again (inside your rating filter), except titles whose media file is still missing, which stay on the list and are counted; ignored titles are taken off the Failed list. The same choice is in Settings → *Rescan Titles*. A failed title shows the reason its scan failed. *Sync from Plex* also queues a failed title again when Plex reports a different file for it, when its file changed after the failure, or when the failure is more than a day old (a missing file stays failed)
-- **Removed titles** — *Sync from Plex* drops titles Plex no longer reports. Their segments disappear from every list and count but are kept as marks; 30 days after removal everything else saved for the title (segment thumbnails and hover previews, cast, Plex markers, skip history, keyframe index) is deleted. A title that returns gets its marks back
-- **Rescan many titles** — Settings → Scan Scope & Schedule → *Rescan Titles*: pick titles scanned by an older scanner (the right choice after an update), titles with segments, every scanned title, or titles scanned before a date, optionally for one library. A live count shows what will be queued and how many your rating filters skip; they go through the normal scan queue (scan window, usual order) and keep their current segments until the new scan replaces them
-- **Live updates** — The open title's segments and the tree counts refresh as a rescan runs and when it finishes
-- **Hover preview** — Hovering a segment's thumbnail plays a 5 s silent loop of it (sped up for long segments), in Browse and Analytics. Rendered overnight by the hover-preview job, so new segments get one the next night
-- **Preview video** — In-app player; the server cuts a short H.264/AAC clip (5 s either side) so it plays in any browser, reading the file as the service account. *Open in VLC* starts and stops at the segment
-- **Jump to segment** — Send Plex seek command to that spot in the video
-- **Scan completion info** — Timestamp when the title finished scanning
-
-#### Browse: markers
-- Lists the titles of a library with their **Plex intro and credits markers**, and lets you create, edit and delete them (and refresh them from Plex). A title's credits marker is what stops SigLIP from reading end credits as nudity
-
-#### Analytics
-Tabs (linkable with `?tab=`), and sections that can be minimised (remembered per browser). The segment lists of *Detections* and *False positives* switch between a list and a **gallery** of large frames (remembered per browser):
-- **Detections** — Segments per label (click a bar for a per-rating breakdown), a label filter, and the matching segments with preview, jump, false-positive and delete actions
-- **Skips** — Skip and mute history by category, client and title
-- **Accuracy** — How often each detector and label was marked a false positive by you (verifier rejections are counted separately and left out of the rate), with mean scores of kept vs. marked segments
-- **False positives** — Every inactive segment, newest first, with an undo button: the ones you marked and the ones the verifier rejected (filter *Flagged by you / Rejected by the verifier*, each tagged)
-
-#### Users (under Settings)
-- **Toggle filtering per Plex account** — Turn skipping on/off for specific user accounts
-- **Filtering profile per user** — Choose **Adults** (the default), **Teens**, **Kids** or **Custom** on each user's row. Choosing a preset also turns filtering on for that account and sets its category levels; **Custom** keeps the current levels and only clears the assignment.
-- **Category preferences** — Expand a user to set a 0–4 strictness level per content category, with an optional skip/mute override. Editing a level by hand marks that user's profile **Custom**.
-
-A user with no saved profile follows the Adults levels: nudity and sex at 3, violence, language, discrimination and commercials at 2, and drugs, fear and dispensable scenes off. Unset categories never fall back to "filter everything".
-
-#### Coverage
-- **Per-title source status** — local scan, VideoSkip, SkipDB, WhenJumpScare and community claims in one table
-- **Filters and search** — state, library and title search, with summary counts
-- **Resolve selected** — up to 50 titles at once, trying VideoSkip, SkipDB and a forced local scan
-- **Prioritise selected** — put chosen titles ahead of the automatic queue order
-- **Watched import status** — configured folder, imported count and errors
-
-#### System
-- **Inference** — active provider (`cuda` or `cpu`), provider order, every provider onnxruntime exposes, and CUDA visibility
-- **Hardware decoding** — the decoders ffmpeg reports (`cuda`, `vaapi`, `videotoolbox`, …); a scan still falls back to software when the device is unavailable
-- **Host** — 1/5/15-minute load, CPU count, memory use and process uptime
-- **Queue** — queued and scanning counts
-- **Recent scan errors** — the last five failed versions with their error text
-- **Data disk** — used/free space for the data directory, highlighted when free space is under 5%
-- **Caches** — models, thumbnails, posters, previews, hover previews and feedback frames, with per-cache clearing behind a Confirm step. Models and feedback frames are protected: models are required for scanning and feedback frames train the verifier
-- Cache sizes are reused for a minute between polls; **Refresh** re-walks them immediately
-- **Maintenance → Reset scans** — deletes every segment, clears derived thumbnails/clips and returns all titles to pending, then rebuilds the queue. Settings, users, feedback and skip history are kept
-- **Maintenance → Delete models** — removes the downloaded NudeNet 640m and SigLIP weights so the next scan downloads them again; the bundled 320n model is untouched
-- Both maintenance actions refuse to run while a scan is active
-
-#### Settings
-- **Plex Connection** — Server URL and token, with a connection test
-- **Users** — Per-account filtering and category levels (above)
-- **Playback & Enforcement** — front door status and Plex settings, stream check interval, and the Seek before / Seek after buffers for fallback skipping
-- **Scan Scope & Schedule** — Scan window, *Rescan Titles*, hover previews, scanner workers and hardware decoding, content-rating filter, library exclusions
-- **NudeNet Detection** — Model (320n / 640m), confidence threshold, scan frame interval, detector labels, per-label thresholds
-- **SigLIP Fallback** — Enable it, threshold, per-label thresholds, consecutive frames, end-credits handling, the false-positive verifier
-- **Segments** — Merge gap, refinement step (with how many older segments still wait for refinement), minimum hits
-- **Coverage & import** — watched-folder directory, mirror status and priority controls
-- **Detection & Performance** — scanner workers, ffmpeg threads per scan, hardware decoding, AI inference device
-- **Community Sync** — Share segments with other Cleanplex servers (below)
-- Profanity wordlist and log level are stored as settings (`profanity_wordlist`, `log_level`)
-
-## Community sync
-
-**Scan once, help everyone.** Scanning a film takes hours of CPU; with community sync, the first Cleanplex server to scan a file shares what it found, and every other server with the same file gets those segments, confirmed by more users with each sync. The shared library is still small, so every server that joins and shares its scans makes it better for everyone. Community reads are anonymous: Cleanplex pulls accepted claims every six hours without an account. Sign in only if you want to contribute your own scans, verify claims or vote. It's free, and you can unlink at any time.
-
-Community sync is a shared segment service: Cleanplex servers share what their scans found, and what their users confirmed or rejected, so a title scanned once helps everyone with the same file. Only time ranges, labels and votes are sent, keyed by a fingerprint of the file; titles, file names, frames, subtitle words and your preferences (category levels, thresholds) never leave your server, and neither do segments imported from skip files.
-
-**Signing in (optional, for contributing).** Settings → Community Sync → **Sign in** shows a short code: open the link on any phone or computer, sign in with a passkey or an emailed code, confirm your Plex account once (it must own a Plex server and be at least 90 days old; one account per Plex account and per server), and confirm the code. New accounts beyond the service's daily limit join a waitlist and get in on a later day by signing in again. Cleanplex registers its own signing key with your account. The key and sign-in token stay in the service's folder in the data directory, never in the database or its backups. **Unlink** revokes this server; you can also unlink it from the service's account page.
-
-**Syncing.** **Sync now** sends what changed since the last sync and fetches updated titles. Turn on **Sync automatically** to do this every few hours (3 to 48); automatic syncs use at most four fifths of the service's daily quota, so a manual sync always fits. When the service asks to wait (busy or over quota), syncing pauses until the time it gives.
-
-**Deleted files.** A finished scan remembers the file's fingerprint, so you can delete a file you only downloaded to scan and its scan is still shared on the next sync. Such titles are upload-only: nothing comes back for a file you no longer have. Files deleted before this change have no fingerprint and cannot be shared.
-
-**What you get back, and when.** The service guards its data against people who would use it to cut scenes out of films. It returns segments only for files this server has scanned itself, after it has checked that the file is really here (Cleanplex answers by reading a few small parts of the file), and only once your account is 14 days old with 25 titles scanned. Each day's titles count against a viewing allowance (about 8 hours of runtime a day), long films arrive a part at a time at about playback speed, and times are rounded outward by a few seconds. The sync summary says how many titles were held back and why; they come on later syncs.
-
-**What your actions share.** Marking a segment a false positive is a vote that nothing is there; to stop skipping a kind of scene, lower the viewer's category level instead (nothing is shared). Deleting your own segment withdraws your support; a relabel is a label vote. Deleting a segment that came from the shared library only hides it here, for good.
-
-**How shared segments are applied.** Nothing from the shared library acts until it passes these checks:
-
-| Preset | Applies |
-|---|---|
-| Balanced (default) | Segments other users agree on; unconfirmed ones wait for a re-check on this server |
-| Cautious | Also unconfirmed segments; ignores segments the community rejected |
-| Verify first | Only what this server re-checked and found itself |
-
-Re-checks run in the scan window and look only at the shared segment's few seconds, with your own detectors and thresholds. Shared segments that only a detector found also have to pass your thresholds. A segment of yours the community rejected is hidden (low and medium severity) and listed under **Community false positives**, with Restore. Unconfirmed ones wait under **Waiting for review**: Keep applies one and vouches for it, Dismiss hides it for good. If this server's re-checks keep disagreeing with shared segments, the preset switches itself to Verify first and says so.
-
-Only titles made of a single file are synced.
-
-## Roadmap: beyond Plex (upstream)
-
-These plans live in `nazmolla/Cleanplex`, not in this fork. Cleanplex started on Plex, but families use other media servers too; upstream lists them in this order:
-
-| Platform | Approach | Why this order |
-|---|---|---|
-| **Kodi** ([#242](https://github.com/nazmolla/Cleanplex/issues/242)) | Write each title's segments as a Kodi `.edl` file next to the video. Kodi reads these itself and skips (cut) or mutes (mute) with no add-on. Library scanning works on folders, so it needs no Kodi connection. | Kodi already understands `.edl`, and Cleanplex already imports them; exporting is the missing half. |
-| **Jellyfin** ([#243](https://github.com/nazmolla/Cleanplex/issues/243)) | Open source. Read libraries and sessions through its API, and either send seek and mute commands like the Plex integration does, or publish segments through Jellyfin's media segments feature so its own clients skip them. | Open source and documented, so integration and testing are straightforward. |
-| **Emby** ([#244](https://github.com/nazmolla/Cleanplex/issues/244)) | Closed source since 2018, but its API is close to Jellyfin's (Jellyfin began as a fork of Emby), so most of the Jellyfin work carries over. | Builds on the Jellyfin work. |
-
-The scanning, detection, review and community sync parts do not depend on Plex, so each new platform is mainly a new "connector": listing the library, watching playback, and skipping or muting. Follow upstream progress on the linked issues.
-
-## AI Agent (MCP) Endpoint
-
-`POST /mcp` speaks the Model Context Protocol (Streamable HTTP). Point an MCP client at `http://your-server:7979/mcp` to list libraries and titles, read segments, check scanner status, queue a scan, delete segments and read settings. Like the rest of the API it has no login (see [Security](#security)).
-
-## Stream Filtering for Every Client (front door)
-
-Plex's 2026 apps (iPhone, iPad, Apple TV) and Plex Web accept no remote commands, so live skipping cannot reach them. The **front door** filters every client instead, in or out of the house: Cleanplex sits in front of Plex's port and removes the filtered ranges from the stream itself.
-
-How it works:
-- A firewall redirect sends Plex's port 32400 to an nginx front on port 32480. nginx uses Plex's own `plex.direct` certificate, so encrypted connections keep working, and streams video straight from Plex. Plex stays on `127.0.0.1:32400`, untouched.
-- For a viewer whose filtering is on, playing a title with segments their levels skip, Cleanplex refuses direct play, asks Plex for an HLS stream and removes the segments covering those ranges from the playlist (and re-times subtitles). When the file's keyframes are indexed (a background job does this for flagged titles) the video is **copied, not re-encoded**, so 4K, HDR and Dolby Vision are kept; cuts then widen to whole segments (up to ~10 s). Otherwise Plex re-encodes, with ~1 s precision.
-- **Fail closed**: the original file, downloads and DASH/progressive streams of such a title are refused for that viewer.
-- **Backstop**: a filtered viewer's stream of a flagged title that did not pass the front door (Plex Relay, DLNA) is stopped with a message.
-- Everyone else, and unflagged titles, play exactly as before (direct play included).
-- Each cut a viewer plays across is recorded as a skip in the skip history.
-
-Install (macOS with pf, or Linux with nftables; needs nginx with the stream module):
-
-```bash
-sudo bash scripts/frontdoor/install.sh            # macOS default account: server; Linux: plex (--user to change)
-sudo bash scripts/frontdoor/install.sh --uninstall
-```
-
-- **Docker**: see [Docker](#docker-nas-unraid-synology-qnap-truenas-any-docker-host); the image sets this up itself.
-- **Windows** (Mode B, untested): `scripts/frontdoor/install-windows.ps1` runs the front door on 32480, prints the URL to set as Plex's *Custom server access URL*, and blocks other machines from 32400 so clients fail over to it.
-
-Settings → **Stream Filtering**:
-
-| Setting | Default | Notes |
-|---|---|---|
-| Mute segments in filtered streams | Leave | A stream cannot be muted by editing it: profanity is either cut like a skip or left in (`enforcement_mute_mode`: `cut`/`leave`) |
-| Stop streams that bypassed the front door | On | Acts only once the front door is installed (`enforcement_enabled`, set by the installer) |
-| Plex Relay | — | **Recommended off**: relayed streams never reach the front door. Remote viewers then need Plex's direct remote access (Settings → Remote Access, "mapped"); behind CGNAT without a port forward they lose remote access |
-| Plex DLNA | — | Recommended off: DLNA serves files on its own port |
-| Simultaneous transcodes | Plex's | Filtered streams of flagged titles are copied or re-encoded by Plex; raise it for several viewers at once |
-
-Limits: the viewer sees a shortened timeline (progress and resume are mapped back for Plex). Scrub-bar preview thumbnails are not filtered (a deliberate choice: a small leak, and previews keep working). Offline downloads made before the front door are unfiltered.
-
-## Data, Backups & Maintenance
+## Data, backups and maintenance
 
 Everything lives in the data folder (`~/.cleanplex`, or `CLEANPLEX_DATA`):
 
 | Path | What | Housekeeping |
 |---|---|---|
-| `cleanplex.db` | The database (SQLite, WAL) | A consistent backup is written to `backups/` once a day (5 minutes after startup if none is under a day old); the newest 7 are kept. Manual `cleanplex.db.bak-*` copies are trimmed to the newest 3 |
-| `thumbnails/`, `hover/`, `feedback/` | Segment thumbnails, hover previews, false-positive frames | Removed with their segment; a sweep at startup and every 6 hours removes unreferenced files |
-| `posters/` | Cached Plex posters | Refreshed after 7 days; the sweep deletes ones untouched for 30 days |
-| `previews/` | On-demand segment preview clips | The sweep deletes clips older than 14 days and the oldest first once the folder passes 500 MB; they are re-rendered when played |
-| `models/` | NudeNet 640m, SigLIP and the verifier | Kept |
-| `cleanplex.log` | Log, only when `CLEANPLEX_LOG_FILE` is set | Rotated at 10 MB, 4 backups kept |
+| `cleanplex.db` | SQLite database (WAL) | A consistent backup is written daily; the newest 7 are kept |
+| `thumbnails/`, `hover/`, `feedback/` | Segment thumbnails, hover loops, verifier frames | Removed with their segment; a sweep clears unreferenced files |
+| `posters/` | Cached Plex artwork | Refreshed after 7 days; untouched files removed after 30 |
+| `previews/` | On-demand segment clips | Deleted after 14 days or when the folder passes 500 MB |
+| `models/` | NudeNet 640m, SigLIP, verifier | Kept until you delete models from System |
 
-New titles are discovered by a library pass every 5 minutes (one chunked lookup per library, not one per title). Restore a backup by stopping the service and copying a file from `backups/` over `cleanplex.db`.
+**System → Maintenance:**
 
-## Client Compatibility
+- **Reset scans** deletes every segment, clears derived thumbnails/clips and returns all titles to pending, then rebuilds the queue. Settings, users, feedback and skip history are kept.
+- **Delete models** removes downloaded NudeNet 640m and SigLIP weights so the next scan downloads them again. The bundled 320n model is untouched.
+- Both actions refuse to run while a scan is active.
 
-The seek command is sent via the Plex Player Control API and works with most modern Plex clients:
+Restore a backup by stopping the service and copying a file from `backups/` over `cleanplex.db`.
 
-| Client | Supported |
-|---|---|
-| Plex Web (browser) | ❌ for live skipping (tested 2026-11-05: Plex answers its seek with 404). ✅ with the front door, see [Stream Filtering](#stream-filtering-for-every-client-front-door) |
-| Plex for iOS / Android | ❌ for live skipping on Plex for iOS 2026.20 (no remote-control port). Use the front door |
-| Plex HTPC | ✅ Fully supported |
-| Plex Media Player (desktop) | ✅ Fully supported |
-| Apple TV | ❌ for live skipping on Plex for Apple TV 2026.20 (no remote-control port). Use the front door |
-| Roku | ⚠️ Limited support |
-| Some Smart TV apps | ⚠️ Limited support |
+## Configuration
 
-The Dashboard shows a **Controllable** badge per stream so you can see which clients support seeking.
+All settings are in the web UI under `http://<host>:7979/settings`. Defaults are sensible; the ones worth knowing:
 
-**Remote Device Access:** The app proxies Plex images through its own server, so posters and artwork load correctly on remote clients (not just localhost).
-
-## Scanner Queue & Priority
-
-The queue is stored in the database, so the Dashboard, the Browse page and the scan workers all see the same list, and it survives restarts. Each worker claims the next title from the database in one step, so a title is never scanned twice and a title being scanned is never picked up again.
-
-- **Order** — Forced scans first, then manual priority, then currently/recently watched titles, recently added titles, and finally the normal queue order
-- **Force priority** — Titles you "Scan Now" always run before everything else, and may run outside the scan window
-- **Self-healing** — Any pending title the scanner is allowed to scan (not ignored, library not excluded, rating in your filter) is queued automatically, whichever way it reached the database
-
-`GET /api/scan/queue` returns the unfinished jobs (finished ones are left out unless you pass `status=`), with `limit`/`offset` paging and per-status `counts`.
-
-When you click **"Scan Now"**:
-1. The title gets the force-scan flag and moves to the front of the queue
-2. A scanner worker claims it immediately (force titles are claimed first)
-3. It scans regardless of the configured scan window time restrictions
-
-## Ignored Titles
-
-Titles can be marked as **ignored** to skip them during background scans:
-- Ignored titles are never queued; ignoring a queued title removes it from the queue, and un-ignoring it queues it again
-- You can still run a "Scan Now" on an ignored title — it will be scanned regardless
-- Browse hides ignored titles and titles whose rating is not in Scan ratings, at every status; titles being scanned or queued stay listed (toggle with "Show ignored and out-of-scope titles" under Filters)
-
-## Environment Variables
-
-| Variable | Default | Description |
+| Setting | Default | Notes |
 |---|---|---|
-| `CLEANPLEX_DATA` | `~/.cleanplex` | Data directory for DB and thumbnails |
-| `CLEANPLEX_PORT` | `7979` | Web UI port |
-| `CLEANPLEX_HOST` | `0.0.0.0` | Bind address. The API has no login, so use `127.0.0.1` behind a reverse proxy if the network is not trusted |
-| `CLEANPLEX_LOG_FILE` | none | Write the log to this file, rotated at 10 MB with 4 backups, instead of stdout. The macOS install script sets it to `~/.cleanplex/cleanplex.log` |
-| `CLEANPLEX_NICE` | `10` | How much to lower the service's CPU priority at startup, so Plex's transcoder wins when the scanner is busy. `0` leaves the priority alone |
-| `CLEANPLEX_CORS_ORIGINS` | none | Comma-separated origins allowed to call the API from another site; same-origin use needs nothing |
-| `CLEANPLEX_PROXY_PORT` | `7981` | Port of the stream proxy the front door talks to; `0` turns it off |
-| `CLEANPLEX_PROXY_HOST` | `CLEANPLEX_HOST` | Bind address of the stream proxy. The service installers set `127.0.0.1`: only nginx needs it |
-| `CLEANPLEX_PLEX_DATA` | per OS | The folder that contains `Library/Application Support/Plex Media Server` (a Plex Docker volume's `/config`), for a layout the front door cannot find itself |
-| `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | `host:port` the front door and Cleanplex reach Plex at (Plex in another container) |
-| `CLEANPLEX_PLEX_URL` / `CLEANPLEX_PLEX_TOKEN` | from Plex's folder | Docker: set the Plex URL and token without the web UI; they override saved values on every start |
-| `CLEANPLEX_FRONTDOOR` | `1` | Docker: `0` runs without the front door (no nginx, no stream filtering) |
-| `CLEANPLEX_CONFIGURE_PLEX` | `1` | Docker: switch Plex Relay and DLNA off on the first start |
-| `CLEANPLEX_REDIRECT` | — | Docker host-network mode: `nft` adds the 32400 to 32480 redirect |
-| `PUID` / `PGID` | owner of Plex's folder | Docker: user and group the container runs as |
-| `CLEANPLEX_PLEX_MACHINE_ID` | from Plex | Plex's `ProcessedMachineIdentifier`, if it cannot be read from Plex's preferences |
-| `CLEANPLEX_NGINX` | `nginx` | nginx binary used to reload the front door when Plex renews its certificate |
-| `CLEANPLEX_AUTH_USER` | `admin` | Optional HTTP Basic user for the UI/API/MCP |
-| `CLEANPLEX_AUTH_PASSWORD` | none | Set to require HTTP Basic auth on the whole admin surface; use with HTTPS |
-| `CLEANPLEX_IMPORT_ROOT` | `CLEANPLEX_DATA` | Watched import folders must resolve inside this directory |
-| `CLEANPLEX_INFERENCE_DEVICE` | `auto` | `auto`, `cpu` or `cuda` default for NudeNet/SigLIP sessions; an explicit CPU/CUDA choice in Settings wins |
-| `CLEANPLEX_CATALOG_MIRROR` | `1` | Docker: mirror the VideoSkip Exchange index into `/data`; `0` disables |
-| `CLEANPLEX_CATALOG_REFRESH_HOURS` | `24` | Hours between VideoSkip catalogue refreshes |
-| `CLEANPLEX_SKIPDB_MIRROR` | `1` | Docker: mirror SkipDB's public daily dump into `/data`; `0` disables |
-| `CLEANPLEX_SKIPDB_REFRESH_HOURS` | `24` | Hours between SkipDB refreshes |
-| `CLEANPLEX_SKIPDB_DUMP_URL` | SkipDB release URL | Override the SkipDB dump location |
-| `CLEANPLEX_WHENJUMPSCARE_URL` | `https://www.whenjumpscare.com` | Base URL for on-demand jump-scare lookups |
+| Scan window | 23:00–06:00 | Background scanning runs here; *Scan now* ignores it |
+| Scan frame interval | 5000 ms | Lower catches shorter scenes but scans slower |
+| Scanner workers | 2 | More parallel scans, more CPU/memory |
+| Confidence threshold | 0.6 | Lower is more sensitive |
+| Detector labels | exposed parts | Only selected labels can trigger segments |
+| Segment merge gap / min hits | 12 s / 1 | How nearby frames group and how many are needed |
+| Refinement step | 500 ms | Re-samples flagged windows for a better thumbnail and bounds |
+| Seek before / after | 3 s each | Fallback skipping; front-door cuts use exact edges |
+| Content ratings | all | Only scan/filter matching ratings |
+| Hover previews | on | Short loops rendered inside their own window or when idle |
+| Skip history retention | 90 days | Pruned at startup |
+| Inference device | auto | `auto`, `cpu` or `cuda`; explicit choice wins over the env default |
+| ffmpeg threads | 0 (auto) | Cap per decode; 2–4 helps when several workers saturate the CPU |
+
+Environment variables for Docker and service installs:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CLEANPLEX_DATA` | `~/.cleanplex` | Database, caches and models |
+| `CLEANPLEX_PORT` / `CLEANPLEX_HOST` | `7979` / `0.0.0.0` | Web UI bind |
+| `CLEANPLEX_AUTH_USER` / `CLEANPLEX_AUTH_PASSWORD` | `admin` / none | Optional HTTP Basic auth for UI, API and MCP |
+| `CLEANPLEX_PLEX_DATA` | per OS | Folder containing Plex's config (e.g. `/plex-config`) |
+| `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | Where the front door reaches Plex |
+| `CLEANPLEX_PLEX_URL` / `CLEANPLEX_PLEX_TOKEN` | from Plex | Docker: set Plex access without the UI |
+| `CLEANPLEX_PLEX_MACHINE_ID` | from Plex | Plex's `ProcessedMachineIdentifier` when it cannot be read from preferences |
+| `CLEANPLEX_FRONTDOOR` | `1` | `0` runs without nginx or stream filtering |
+| `CLEANPLEX_CONFIGURE_PLEX` | `1` | Turn Plex Relay/DLNA off on first start |
+| `CLEANPLEX_REDIRECT` | — | Host-network mode: `nft` redirects 32400 to 32480 |
+| `PUID` / `PGID` | Plex config owner | Container user/group |
+| `CLEANPLEX_NGINX` | `nginx` | Binary used to reload the front door |
+| `CLEANPLEX_INFERENCE_DEVICE` | `auto` | Default device; an explicit UI choice wins |
+| `CLEANPLEX_PROXY_PORT` / `CLEANPLEX_PROXY_HOST` | `7981` / host | Stream proxy; installers bind it to localhost |
+| `CLEANPLEX_IMPORT_ROOT` | data dir | Import folders must resolve inside this |
+| `CLEANPLEX_CORS_ORIGINS` | none | Allowed cross-origin callers |
+| `CLEANPLEX_NICE` | `10` | Lower CPU priority so Plex wins |
+| `CLEANPLEX_LOG_FILE` | stdout | Rotated log file instead of stdout |
+| `CLEANPLEX_CATALOG_MIRROR` / `CLEANPLEX_CATALOG_REFRESH_HOURS` | `1` / `24` | VideoSkip catalogue mirror |
+| `CLEANPLEX_SKIPDB_MIRROR` / `CLEANPLEX_SKIPDB_REFRESH_HOURS` | `1` / `24` | SkipDB dump mirror |
+| `CLEANPLEX_SKIPDB_DUMP_URL` | SkipDB release URL | Override the dump location |
+| `CLEANPLEX_WHENJUMPSCARE_URL` | whenjumpscare.com | Jump-scare lookup base |
 
 ## Troubleshooting
 
-**Posters not loading on remote devices?**
-- The app automatically proxies all Plex images to work around localhost URL issues. Try hard-refreshing the browser (Ctrl+F5).
+- **A filtered title errors instead of playing.** The front door refuses what it cannot filter (original file, downloads, non-HLS). Play it again from the app to get the filtered stream.
+- **Scans are slow or the host is busy.** Raise the frame interval, lower workers, keep hardware decoding on, cap `ffmpeg_threads` at 2–4, and leave SigLIP off if you do not need it.
+- **Too many false positives.** Raise per-label thresholds, then train the verifier. Imported files are usually better than any detector.
+- **Posters missing on remote clients.** Cleanplex proxies Plex images through its own origin; hard-refresh the browser.
+- **Plex unavailable after installing the front door.** Uninstall it immediately (`scripts/frontdoor/install.sh --uninstall`), then check `http://<server>:32480/identity` from another device and read `cleanplex-nginx-error.log`.
+- **A rated title is missing from Browse.** Check the content-rating filter in Settings; `PG` is not `PG-13`.
 
-**"Scan Now" not prioritizing titles?**
-- Run the latest version.
+## Development
 
-**Detector labels not filtering correctly?**
-- Ensure the labels are selected in Settings → Detector Labels. Previously stored segments are filtered at API response time to respect your current settings.
+- Backend: Python 3.11+, FastAPI, SQLite (`aiosqlite`), onnxruntime.
+- Frontend: React + Vite in `frontend/`.
+- Tests: `pytest` for the backend and `npm test` (Vitest) for the UI.
+- Build the UI into `cleanplex/web/static` with `cd frontend && npm run build`.
+- The front door config is generated by `cleanplex/frontdoor.py`; it is rewritten on start and when Plex renews its certificate.
+- The MCP endpoint is `POST /mcp` on the web port; it has the same auth as the rest of the API.
 
-**Too many false positives?**
-- See [Tuning accuracy](#tuning-accuracy): per-label thresholds, then the verifier.
+## Upstream and license
 
-**Scans are slow or the machine is busy?**
-- Raise the Scan Frame Interval, lower Scanner Workers, keep hardware decoding on, and keep SigLIP off if you do not need it. The service already runs at lower CPU priority (`CLEANPLEX_NICE`).
-
-**Plex says the server is unavailable after installing the front door?**
-- Remove it at once: `sudo bash scripts/frontdoor/install.sh --uninstall` (Windows: `install-windows.ps1 -Uninstall`). Clients reach Plex directly again within seconds.
-- Then check that nginx answers on `http://<server>:32480/identity` *from another device*, and look at `~/.cleanplex/frontdoor/cleanplex-nginx-error.log`. Requests from the server itself take a different path and can succeed while other devices fail.
-
-**A filtered title shows an error instead of playing?**
-- The front door refuses what it cannot filter: the original file, downloads and non-HLS streams of a title with segments for that viewer. Playing it again from the app gets the filtered stream.
-
-**Some rated titles still appear in the library?**
-- Check Settings → Content Ratings. The filter uses exact matching (e.g., "PG" ≠ "PG-13"). "Unrated" is an explicit checkbox option, not the same as empty rating.
-
-## License
+This fork tracks [nazmolla/Cleanplex](https://github.com/nazmolla/Cleanplex). The scanner, SigLIP pipeline, false-positive verifier, front door, community sync and original UI are upstream's work; upstream's [documentation](https://nazmolla.github.io/Cleanplex/) is still the reference for behavior shared by both. This repository documents and ships the fork's changes.
 
 GNU General Public License v3.0 — see [LICENSE](LICENSE).

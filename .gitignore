@@ -22,6 +22,11 @@ frontend/dist/
 .idea/
 *.swp
 
+# Local compose settings and secrets
+.env
+.env.*
+!.env.example
+
 # Local runtime/log artifacts
 cleanplex.log
 cleanplex*.log

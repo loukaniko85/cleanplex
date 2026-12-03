@@ -4,15 +4,16 @@
 #   docker compose -f docker/compose.host-network.yml up -d
 services:
   cleanplex:
-    image: ghcr.io/loukaniko85/cleanplex:0.5.2
+    image: ghcr.io/loukaniko85/cleanplex:0.5.3
     restart: unless-stopped
     network_mode: host
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: ["/tmp:size=256m,mode=1777"]
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
-    cap_add: [NET_ADMIN]
+    # The entrypoint needs the first five to chown /data and drop to PUID/PGID;
+    # NET_ADMIN is the one extra capability nftables needs for the 32400 redirect.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_ADMIN]
     pids_limit: 512
     logging:
       driver: json-file
