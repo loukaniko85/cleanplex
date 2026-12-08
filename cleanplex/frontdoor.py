@@ -181,6 +181,13 @@ def render_nginx_conf(cert_path: Path, key_path: Path, *, front_port: int = FRON
             "        # even an empty header as a remote/proxied request.\n"
             "        proxy_set_header X-Real-IP $remote_addr;\n"
         )
+        # A browser with many Plex Web tabs legitimately holds far more than 50
+        # sockets. Keep the strict limits for remote clients; give LAN a high
+        # ceiling so Plex Web does not lose its server under a burst.
+        lan = not send_xff
+        conn_limit = 300 if lan else 50
+        req_zone = "cleanplex_req_lan" if lan else "cleanplex_req_remote"
+        req_burst = 1000 if lan else 200
         return f"""    server {{
         listen 127.0.0.1:{plain_port} proxy_protocol;
         listen 127.0.0.1:{tls_port} ssl proxy_protocol;
@@ -196,9 +203,9 @@ def render_nginx_conf(cert_path: Path, key_path: Path, *, front_port: int = FRON
             return 308 https://$http_host$request_uri;
         }}
 
-        # Per-IP connection cap, including media streams. A normal client uses a
-        # handful; this stops a single host opening hundreds of sockets.
-        limit_conn cleanplex_conn 50;
+        # Per-IP connection cap, including media streams. LAN gets a high ceiling
+        # for many browser tabs; remote clients stay tightly capped.
+        limit_conn cleanplex_conn {conn_limit};
 
         client_max_body_size 200m;
         add_header X-Content-Type-Options nosniff always;
@@ -254,7 +261,7 @@ def render_nginx_conf(cert_path: Path, key_path: Path, *, front_port: int = FRON
 
         # UI, API and metadata. Media locations above are not request-limited.
         location / {{
-            limit_req zone=cleanplex_req burst=200 nodelay;
+            limit_req zone={req_zone} burst={req_burst} nodelay;
             proxy_pass http://cleanplex_plex;
         }}
 
@@ -339,8 +346,10 @@ http {{
 
     # Flood protection for the UI/API path. Media locations are connection-limited
     # below but not request-limited, because a player legitimately fetches segments
-    # in bursts during a seek.
-    limit_req_zone $binary_remote_addr zone=cleanplex_req:10m rate=50r/s;
+    # in bursts during a seek. LAN browsers get a much higher ceiling: several Plex
+    # Web tabs can legitimately exceed 50 concurrent sockets.
+    limit_req_zone $binary_remote_addr zone=cleanplex_req_lan:10m rate=200r/s;
+    limit_req_zone $binary_remote_addr zone=cleanplex_req_remote:10m rate=50r/s;
     limit_conn_zone $binary_remote_addr zone=cleanplex_conn:10m;
     limit_req_status 429;
     limit_conn_status 429;

@@ -78,9 +78,13 @@ def test_nginx_config_keeps_the_safety_rules():
     # Two auth subrequests per server block (LAN and remote).
     assert conf.count("proxy_set_header X-Forwarded-For $remote_addr;") == 5
     # Default flood protection and the persistent local-rule hooks.
-    assert "limit_req_zone $binary_remote_addr zone=cleanplex_req:10m rate=50r/s;" in conf
+    assert "limit_req_zone $binary_remote_addr zone=cleanplex_req_lan:10m rate=200r/s;" in conf
+    assert "limit_req_zone $binary_remote_addr zone=cleanplex_req_remote:10m rate=50r/s;" in conf
     assert "limit_conn_zone $binary_remote_addr zone=cleanplex_conn:10m;" in conf
-    assert "limit_req zone=cleanplex_req burst=200 nodelay;" in conf
+    # LAN browsers may hold many tabs; remote clients stay tightly capped.
+    assert "limit_req zone=cleanplex_req_lan burst=1000 nodelay;" in conf
+    assert "limit_conn cleanplex_conn 300;" in conf
+    assert "limit_req zone=cleanplex_req_remote burst=200 nodelay;" in conf
     assert "limit_conn cleanplex_conn 50;" in conf
     assert "include /tmp/custom/http/*.conf;" in conf
     assert "include /tmp/custom/server/*.conf;" in conf
