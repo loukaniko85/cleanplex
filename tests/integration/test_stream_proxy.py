@@ -138,6 +138,22 @@ async def test_other_requests_pass_through(proxy, plex):
     assert plex.seen[-1].url.params["a"] == "b"
 
 
+async def test_an_upstream_disconnect_returns_a_clean_502():
+    def disconnected(request):
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+    app = create_proxy_app(
+        "http://plex.test", Policy(ranges_for=static_ranges([])), token="TESTTOKEN",
+        transport=httpx.MockTransport(disconnected),
+    )
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://proxy") as client:
+            resp = await client.get("/library/sections")
+
+    assert resp.status_code == 502
+    assert "unavailable" in resp.text.lower()
+
+
 async def test_telemetry_is_recorded_and_reported(proxy):
     client, _ = proxy
     await client.post("/_proxy/telemetry", json={"type": "tick", "t": 5.0})

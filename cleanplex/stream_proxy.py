@@ -920,6 +920,14 @@ def create_proxy_app(
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"])
     async def proxy(path: str, request: Request) -> Response:
+        """Forward to Plex; a Plex disconnect becomes a clean 502, not a 500 traceback."""
+        try:
+            return await _proxy_impl(path, request)
+        except httpx.HTTPError as exc:
+            logger.warning("Plex upstream request failed for %s: %s", path, exc)
+            return Response("Plex is unavailable; try again.", status_code=502)
+
+    async def _proxy_impl(path: str, request: Request) -> Response:
         """Forward to Plex, forcing HLS transcode on playback requests and editing variant playlists."""
         client: httpx.AsyncClient = request.app.state.client
         full_path = "/" + path
@@ -1029,7 +1037,7 @@ def create_proxy_app(
             # Some transports (the test mock) hand back an already-read body.
             return Response(upstream.content, upstream.status_code, _response_headers(upstream))
         return StreamingResponse(
-            upstream.aiter_raw(),
+            _stream_upstream(upstream),
             status_code=upstream.status_code,
             headers=_response_headers(upstream, decoded=False),
             background=BackgroundTask(upstream.aclose),
@@ -1043,6 +1051,15 @@ def _open_upstream_ws(url: str):
     import websockets
 
     return websockets.connect(url, max_size=None)
+
+
+async def _stream_upstream(upstream: httpx.Response):
+    """Yield Plex bytes; a mid-stream Plex disconnect ends the response cleanly."""
+    try:
+        async for chunk in upstream.aiter_raw():
+            yield chunk
+    except httpx.HTTPError as exc:
+        logger.warning("Plex stream interrupted: %s", exc)
 
 
 def _response_headers(upstream: httpx.Response, decoded: bool = True) -> dict[str, str]:
