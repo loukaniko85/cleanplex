@@ -104,7 +104,7 @@ async def test_hardware_flag_asks_ffmpeg_for_any_available_decoder(tmp_path, mon
 async def test_a_file_the_hardware_decoder_cannot_read_is_retried_in_software(monkeypatch):
     calls = []
 
-    async def fake_stream(path, step, dur, size, hardware):
+    async def fake_stream(path, step, dur, size, hardware, start=0, length=None):
         calls.append(hardware)
         if not hardware:
             yield 0, b"frame"

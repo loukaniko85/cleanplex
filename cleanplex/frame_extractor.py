@@ -237,6 +237,74 @@ FRAME_STALL_TIMEOUT_S = 180
 class FrameStreamStalled(RuntimeError):
     """ffmpeg stopped producing frames before the end of the file."""
 
+    def __init__(self, message: str, offset_ms: int = 0) -> None:
+        super().__init__(message)
+        # The next frame ffmpeg owed us: where a retry can pick the stream up again.
+        self.offset_ms = offset_ms
+
+
+# After both decoders stall at one spot, a bounded skip keeps the rest of the film
+# scannable: a corrupt GOP or a dead network read must not cost the whole title.
+STALL_SKIP_MS = 15_000
+MAX_STALL_SKIPS = 3
+
+
+async def _resilient_frames(
+    file_path: str, step_ms: int, duration_ms: int, size: int, hardware: bool,
+    start_ms: int = 0, length_ms: int | None = None,
+) -> AsyncGenerator[tuple[int, bytes | None], None]:
+    """_frame_stream that recovers from a stalled decoder instead of failing at once.
+
+    A hardware decoder that stalls mid-file is retried in software from the stall:
+    only an attempt that produced nothing at all used to be retried, so one hung
+    frame lost the whole title. If software stalls too, a bounded window is skipped
+    and scanning continues; the unscanned range is logged as an error. The stall is
+    raised once the skips are used up, so an unreadable file is never saved complete.
+    """
+    end_ms = start_ms + length_ms if length_ms is not None else duration_ms
+    pos = start_ms
+    hw = hardware
+    skips = 0
+    while True:
+        produced = False
+        try:
+            async with aclosing(_frame_stream(
+                file_path, step_ms, duration_ms, size, hw, pos,
+                end_ms - pos if (pos or length_ms is not None) else None,
+            )) as stream:
+                async for item in stream:
+                    produced = True
+                    yield item
+        except FrameStreamStalled as exc:
+            pos = max(pos, min(exc.offset_ms, end_ms))
+            if hw:
+                logger.warning(
+                    "Hardware decoding stalled at %d ms of %s; retrying the rest in software",
+                    pos, file_path,
+                )
+                hw = False
+                continue
+            if skips >= MAX_STALL_SKIPS:
+                raise
+            skips += 1
+            skip_to = min(pos + STALL_SKIP_MS, end_ms)
+            logger.error(
+                "ffmpeg stalled at %d ms of %s with no frames for %d s; skipping to %d ms "
+                "(%d ms unscanned, skip %d/%d)",
+                pos, file_path, FRAME_STALL_TIMEOUT_S, skip_to, skip_to - pos, skips, MAX_STALL_SKIPS,
+            )
+            if skip_to >= end_ms:
+                return
+            pos = skip_to
+            continue
+        # The stream ended. A hardware decoder that produced nothing (EOF, not a
+        # stall) is retried in software from the start, as before.
+        if hw and not produced and pos == start_ms:
+            logger.info("Hardware decoding gave no frames for %s; retrying in software", file_path)
+            hw = False
+            continue
+        return
+
 
 async def extract_frames_batch(
     file_path: str,
@@ -266,26 +334,16 @@ async def extract_frames_batch(
 
     With *hardware*, ffmpeg uses whatever hardware decoder the host offers
     (-hwaccel auto: VideoToolbox, VAAPI, NVDEC, D3D11...) and decodes in software
-    where there is none. A file the hardware decoder cannot handle, i.e. one that
-    yields no frames, is retried in software.
+    where there is none. A hardware decoder that yields no frames, or that stalls
+    mid-file, is retried in software from the stall.
 
-    Raises FrameStreamStalled if ffmpeg goes silent mid-file, so the scan fails
-    visibly instead of being saved as complete with the rest of the film unscanned.
+    Raises FrameStreamStalled if ffmpeg goes silent mid-file and the bounded
+    recovery is used up, so the scan fails visibly instead of being saved as
+    complete with the rest of the film unscanned.
     """
-    produced = False
-    try:
-        async with aclosing(_frame_stream(file_path, step_ms, duration_ms, size, hardware)) as stream:
-            async for item in stream:
-                produced = True
-                yield item
-    except FrameStreamStalled:
-        if produced or not hardware:
-            raise
-    if hardware and not produced:
-        logger.info("Hardware decoding gave no frames for %s; retrying in software", file_path)
-        async with aclosing(_frame_stream(file_path, step_ms, duration_ms, size, False)) as stream:
-            async for item in stream:
-                yield item
+    async with aclosing(_resilient_frames(file_path, step_ms, duration_ms, size, hardware)) as stream:
+        async for item in stream:
+            yield item
 
 
 async def extract_frames_window(
@@ -301,22 +359,14 @@ async def extract_frames_window(
     Like extract_frames_batch but for one short window: ffmpeg seeks to the window
     instead of decoding from the start, so re-sampling a flagged scene costs time
     proportional to the scene, not to the film (#133). Offsets are absolute positions in
-    *file_path*. A hardware decoder that yields nothing is retried in software.
+    *file_path*. A hardware decoder that yields nothing or stalls is retried in software.
     """
     end_ms = start_ms + length_ms
-    produced = False
-    try:
-        async with aclosing(_frame_stream(file_path, step_ms, end_ms, size, hardware, start_ms, length_ms)) as stream:
-            async for item in stream:
-                produced = True
-                yield item
-    except FrameStreamStalled:
-        if produced or not hardware:
-            raise
-    if hardware and not produced:
-        async with aclosing(_frame_stream(file_path, step_ms, end_ms, size, False, start_ms, length_ms)) as stream:
-            async for item in stream:
-                yield item
+    async with aclosing(_resilient_frames(
+        file_path, step_ms, end_ms, size, hardware, start_ms, length_ms,
+    )) as stream:
+        async for item in stream:
+            yield item
 
 
 # Bound on draining a killed process's pipes; ffmpeg dies at once, so this only guards
@@ -380,7 +430,8 @@ async def _frame_stream(
                 chunk = await asyncio.wait_for(proc.stdout.read(131_072), timeout=FRAME_STALL_TIMEOUT_S)
             except asyncio.TimeoutError:
                 raise FrameStreamStalled(
-                    f"ffmpeg produced no frames for {FRAME_STALL_TIMEOUT_S:.0f}s at {offset_ms} ms of {file_path}"
+                    f"ffmpeg produced no frames for {FRAME_STALL_TIMEOUT_S:.0f}s at {offset_ms} ms of {file_path}",
+                    offset_ms,
                 ) from None
             if not chunk:
                 break
