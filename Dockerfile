@@ -29,6 +29,9 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && apt-get install -y --no-install-recommends \
        ffmpeg nginx=${NGINX_VERSION} nftables tini \
     && nginx -V 2>&1 | grep -q -- '--with-stream' \
+    # curl/gnupg were only needed to fetch and verify the nginx repo key.
+    && apt-get purge -y curl gnupg \
+    && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml LICENSE requirements.lock ./
@@ -50,6 +53,9 @@ RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" \
 COPY cleanplex ./cleanplex
 COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
 RUN pip install --no-cache-dir --no-deps .
+# pip/setuptools/wheel are build-only (the app never shells out to them);
+# leaving an installer in an internet-facing image is needless attack surface.
+RUN pip uninstall -y pip setuptools wheel
 COPY docker/entrypoint.sh /entrypoint.sh
 
 ENV CLEANPLEX_DATA=/data \
@@ -61,5 +67,5 @@ VOLUME /data
 # 7979: web UI. 32480: the front door (publish it as Plex's public port, 32400).
 EXPOSE 7979 32480
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD curl -fsS http://127.0.0.1:7979/api/health >/dev/null || exit 1
+  CMD-SHELL python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7979/api/health', timeout=4)" || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]

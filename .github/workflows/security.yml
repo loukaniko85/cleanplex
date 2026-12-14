@@ -23,21 +23,21 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          load: true
           tags: cleanplex:scan
+          # Export a docker tar and scan that, not the daemon-loaded image:
+          # scanning via the Docker daemon picks up a third-party SBOM
+          # attestation attached in the daemon's store and reports findings
+          # (setuptools 70.3.0) that are not in the image filesystem at all.
+          # The tar is exactly what a registry pull would contain.
+          outputs: type=docker,dest=image.tar
           # No layer cache on purpose: a scan must reflect the packages apt
           # fetches today, not layers baked when a fix was published.
-          # No attestations on the scan build: Trivy merges a third-party
-          # (BuildKit) SBOM attestation into its detection, which invents
-          # findings absent from the image filesystem (e.g. the setuptools
-          # wheel bundled under ensurepip/). The published images keep
-          # their provenance/SBOM attestations in the docker workflow.
           provenance: false
           sbom: false
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: cleanplex:scan
+          input: image.tar
           format: sarif
           output: trivy-results.sarif
           severity: HIGH,CRITICAL
