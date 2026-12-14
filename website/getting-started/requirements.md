@@ -1,6 +1,6 @@
 # Requirements
 
-Before installing Hayaa for Plex natively (without Docker), make sure your server has:
+Before installing Cleanplex natively (without Docker), make sure your server has:
 
 - **Python 3.11+**
 - **`ffmpeg` and `ffprobe`** installed on the server
@@ -11,7 +11,7 @@ Before installing Hayaa for Plex natively (without Docker), make sure your serve
 
 To filter every client using the [front door](../playback/front-door.md) (recommended because Plex's 2026 apps and Plex Web do not accept remote control commands):
 
-- Hayaa for Plex running on the **same machine as Plex**
+- Cleanplex running on the **same machine as Plex**
 - **`nginx` with the stream module**:
   - **macOS:** `brew install nginx`
   - **Debian / Ubuntu:** `apt install nginx-full`

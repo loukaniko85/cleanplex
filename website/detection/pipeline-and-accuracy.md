@@ -1,6 +1,6 @@
 # Detection Pipeline & Accuracy
 
-Hayaa for Plex combines fast body-part detection, an optional whole-frame fallback model, segment clustering and refinement, and an optional personal false-positive verifier.
+Cleanplex combines fast body-part detection, an optional whole-frame fallback model, segment clustering and refinement, and an optional personal false-positive verifier.
 
 ## How detection works
 

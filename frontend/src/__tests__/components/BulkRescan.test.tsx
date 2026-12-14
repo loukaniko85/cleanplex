@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import BulkRescan from '../../components/BulkRescan'
 
 vi.mock('../../api/client', () => ({ api: { post: vi.fn() } }))
@@ -91,8 +91,8 @@ describe('BulkRescan (#138)', () => {
 
     fireEvent.click(screen.getByLabelText(/Every scanned title/))
     expect(await screen.findByText(/5 titles will be queued/)).toBeInTheDocument()
-    releaseFirst(counts(999))
-    await new Promise(r => setTimeout(r, 10))
+    // Let the stale count resolve; its microtask is dropped without touching state.
+    await act(async () => { releaseFirst(counts(999)) })
 
     expect(screen.getByText(/5 titles will be queued/)).toBeInTheDocument()
     expect(screen.queryByText(/999/)).not.toBeInTheDocument()

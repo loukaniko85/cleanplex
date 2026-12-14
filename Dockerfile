@@ -27,10 +27,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && nginx -V 2>&1 | grep -q -- '--with-stream' \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY pyproject.toml LICENSE ./
-# Dependencies in their own layer: rebuilding after a code change does not reinstall them.
-RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/deps.txt \
-    && pip install --no-cache-dir -r /tmp/deps.txt
+COPY pyproject.toml LICENSE requirements.lock ./
+# Runtime deps from the hashed lock (no dev/test extras). Regenerate with:
+#   uv export --frozen --no-emit-project --format requirements-txt --hashes --output-file requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY cleanplex ./cleanplex
 COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
 RUN pip install --no-cache-dir --no-deps .

@@ -18,6 +18,6 @@ New titles are discovered by a library pass every 5 minutes (one chunked lookup 
 
 To restore a backup:
 
-1. Stop the Hayaa for Plex / Cleanplex service
+1. Stop the Cleanplex / Cleanplex service
 2. Copy a backup file from `backups/` over `cleanplex.db`
 3. Start the service again

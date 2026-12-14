@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
+import { useT } from '../i18n'
 import {
   Sparkles,
   RefreshCw,
@@ -121,6 +122,7 @@ const STATUS_STYLES: Record<string, string> = {
 }
 
 export default function VideoSkip() {
+  const { t } = useT()
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [queue, setQueue] = useState<QueueStatus | null>(null)
   const [mirror, setMirror] = useState<MirrorStatus | null>(null)
@@ -161,7 +163,7 @@ export default function VideoSkip() {
       setQueue(q)
       setMirror(m)
     } catch {
-      setMessage({ ok: false, message: 'Could not load VideoSkip status.' })
+      setMessage({ ok: false, message: t('vs_err_load') })
     } finally {
       setLoading(false)
     }
@@ -212,7 +214,7 @@ export default function VideoSkip() {
       setMessage(await fn())
       await refresh()
     } catch (e: any) {
-      setMessage({ ok: false, message: e?.message ?? 'Action failed.' })
+      setMessage({ ok: false, message: e?.message ?? t('vs_err_action') })
     } finally {
       setAction('')
     }
@@ -226,7 +228,7 @@ export default function VideoSkip() {
       )
       return {
         ok: r.queued > 0,
-        message: `Queued ${r.queued} of ${r.candidates} candidate(s).`,
+        message: t('vs_queued', { queued: r.queued, candidates: r.candidates }),
       }
     })
 
@@ -234,19 +236,19 @@ export default function VideoSkip() {
     run('pause', async () => {
       const pause = !queue?.paused
       await api.post(`/api/videoskip/queue/${pause ? 'pause' : 'resume'}`)
-      return { ok: true, message: pause ? 'Queue paused.' : 'Queue resumed.' }
+      return { ok: true, message: pause ? t('vs_queue_paused') : t('vs_queue_resumed') }
     })
 
   const retryFailed = () =>
     run('retry', async () => {
       const r = await api.post<{ queued: number }>('/api/videoskip/queue/retry-failed')
-      return { ok: true, message: `Requeued ${r.queued} failed item(s).` }
+      return { ok: true, message: t('vs_requeued', { count: r.queued }) }
     })
 
   const clearQueue = () =>
     run('clear', async () => {
       const r = await api.post<{ deleted: number }>('/api/videoskip/queue/clear')
-      return { ok: true, message: `Cleared ${r.deleted} finished item(s).` }
+      return { ok: true, message: t('vs_cleared', { count: r.deleted }) }
     })
 
   const testExchange = () =>
@@ -260,9 +262,9 @@ export default function VideoSkip() {
       return r.ok
         ? {
             ok: true,
-            message: `Exchange reachable — ${r.results ?? 0} result(s) in ${r.latency_ms} ms.`,
+            message: t('vs_exchange_ok', { count: r.results ?? 0, ms: r.latency_ms }),
           }
-        : { ok: false, message: r.error || 'Exchange unreachable.' }
+        : { ok: false, message: r.error || t('vs_exchange_unreachable') }
     })
 
   const search = async () => {
@@ -286,7 +288,7 @@ export default function VideoSkip() {
       // Aborted requests belong to a superseded transaction; the newer search
       // owns the UI state now.
       if ((e as any)?.name === 'AbortError' || signal.aborted) return
-      setSearchError(e?.message ?? 'Search failed.')
+      setSearchError(e?.message ?? t('vs_search_failed'))
     } finally {
       // Only clear the spinner if this invocation is still the live one.
       if (!signal.aborted) setSearching(false)
@@ -309,7 +311,7 @@ export default function VideoSkip() {
         f.plex_guid === target ? { ...f, cached: 1, segments: result.imported } : f,
       ))
     } catch (e) {
-      setJsError(e instanceof Error ? e.message : 'Could not fetch jump scares.')
+      setJsError(e instanceof Error ? e.message : t('vs_js_fetch_error'))
     } finally {
       setJsLoading(false)
     }
@@ -346,7 +348,7 @@ export default function VideoSkip() {
       }
     } catch (e) {
       if (controller.signal.aborted || (e as { name?: string })?.name === 'AbortError') return
-      setJsError(e instanceof Error ? e.message : 'Could not search your library.')
+      setJsError(e instanceof Error ? e.message : t('vs_js_search_error'))
     } finally {
       if (!controller.signal.aborted) setJsSearching(false)
     }
@@ -371,7 +373,7 @@ export default function VideoSkip() {
     try {
       setJsCheck(await api.post<JsCheck>('/api/jumpscares/library/check', { limit: 0 }))
     } catch (e) {
-      setJsError(e instanceof Error ? e.message : 'Could not start the library check.')
+      setJsError(e instanceof Error ? e.message : t('vs_js_check_error'))
     }
   }
 
@@ -431,10 +433,10 @@ export default function VideoSkip() {
   }
 
   const cards = [
-    { label: 'Titles', value: coverage?.total ?? 0, tone: 'text-white' },
-    { label: 'Have segments', value: coverage?.with_segments ?? 0, tone: 'text-green-400' },
-    { label: 'From VideoSkip', value: coverage?.with_videoskip ?? 0, tone: 'text-blue-400' },
-    { label: 'No VideoSkip', value: coverage?.without_videoskip ?? 0, tone: 'text-amber-400' },
+    { label: t('vs_card_titles'), value: coverage?.total ?? 0, tone: 'text-white' },
+    { label: t('vs_card_with_segments'), value: coverage?.with_segments ?? 0, tone: 'text-green-400' },
+    { label: t('vs_card_from_videoskip'), value: coverage?.with_videoskip ?? 0, tone: 'text-blue-400' },
+    { label: t('vs_card_no_videoskip'), value: coverage?.without_videoskip ?? 0, tone: 'text-amber-400' },
   ]
 
   return (
@@ -442,14 +444,14 @@ export default function VideoSkip() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-[0.22em] text-hayaa-gold/80">
-            VideoSkip
+            {t('vs_eyebrow')}
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-3xl font-semibold tracking-tight text-white">
             <Sparkles size={26} className="text-hayaa-gold" />
-            Exchange coverage
+            {t('vs_title')}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Community-timed skip files, matched by IMDb or title + year / show + S+E.
+            {t('vs_subtitle')}
           </p>
         </div>
         <div className="flex gap-2">
@@ -463,14 +465,14 @@ export default function VideoSkip() {
             ) : (
               <Sparkles size={14} />
             )}
-            Test Exchange
+            {t('vs_test_exchange')}
           </button>
           <button
             onClick={refresh}
             disabled={loading}
             className="flex items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2 text-xs text-gray-300 transition-colors hover:border-gray-500 hover:text-white disabled:opacity-40"
           >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> {t('common_refresh')}
           </button>
         </div>
       </div>
@@ -478,11 +480,11 @@ export default function VideoSkip() {
       <div className="rounded-xl border border-hayaa-border bg-hayaa-card/80 px-4 py-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="font-medium text-gray-200">Local catalogue mirror</p>
+            <p className="font-medium text-gray-200">{t('vs_mirror_title')}</p>
             <p className="mt-1 text-xs text-muted">
-              VideoSkip: {mirror?.videos ?? 0} videos, {mirror?.skips ?? 0} skip files
-              {mirror?.last_refresh ? ` · ${mirror.last_refresh.slice(0, 16).replace('T', ' ')}` : ''}
-              {' · '}SkipDB: {mirror?.skipdb_count ?? 0} segments
+              {t('vs_mirror_counts', { videos: mirror?.videos ?? 0, skips: mirror?.skips ?? 0 })}
+              {mirror?.last_refresh ? t('vs_mirror_updated', { time: mirror.last_refresh.slice(0, 16).replace('T', ' ') }) : ''}
+              {t('vs_mirror_skipdb', { count: mirror?.skipdb_count ?? 0 })}
             </p>
             {(mirror?.error || mirror?.skipdb_error) && (
               <p className="mt-1 text-xs text-amber-400">{mirror?.error || mirror?.skipdb_error}</p>
@@ -493,7 +495,7 @@ export default function VideoSkip() {
             disabled={mirrorLoading}
             className="flex items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2 text-xs text-gray-300 transition-colors hover:border-hayaa-gold/50 hover:text-white disabled:opacity-40"
           >
-            <RefreshCw size={14} className={mirrorLoading ? 'animate-spin' : ''} /> Refresh mirror
+            <RefreshCw size={14} className={mirrorLoading ? 'animate-spin' : ''} /> {t('vs_refresh_mirror')}
           </button>
         </div>
       </div>
@@ -527,7 +529,7 @@ export default function VideoSkip() {
         {/* Queue */}
         <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-gray-200">Auto-fetch queue</h2>
+            <h2 className="text-sm font-semibold text-gray-200">{t('vs_queue_title')}</h2>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] ${
                 queue?.paused
@@ -538,26 +540,26 @@ export default function VideoSkip() {
               }`}
             >
               {queue?.paused
-                ? 'Paused'
+                ? t('vs_queue_state_paused')
                 : queue?.auto_fetch
-                  ? 'Automatic'
-                  : 'Manual only'}
+                  ? t('vs_queue_state_auto')
+                  : t('vs_queue_state_manual')}
             </span>
             <span className="ml-auto text-[11px] text-muted">
-              {queue?.daily_used ?? 0}/{queue?.daily_limit || '∞'} today
+              {t('vs_daily_quota', { used: queue?.daily_used ?? 0, limit: queue?.daily_limit || '∞' })}
             </span>
           </div>
 
           <div className="mt-3 grid grid-cols-4 gap-2 text-center">
             {[
-              ['Queued', queue?.queued ?? 0, 'text-gray-200'],
-              ['Running', queue?.running ?? 0, 'text-blue-400'],
-              ['Done', queue?.done ?? 0, 'text-green-400'],
-              ['Failed', queue?.failed ?? 0, 'text-red-400'],
+              [t('vs_stat_queued'), queue?.queued ?? 0, 'text-gray-200'],
+              [t('vs_stat_running'), queue?.running ?? 0, 'text-blue-400'],
+              [t('vs_stat_done'), queue?.done ?? 0, 'text-green-400'],
+              [t('vs_stat_failed'), queue?.failed ?? 0, 'text-red-400'],
             ].map(([label, value, tone]) => (
               <div key={String(label)} className="rounded-lg bg-black/15 px-2 py-2">
                 <p className={`text-lg font-semibold tabular-nums ${tone}`}>{value}</p>
-                <p className="text-[10px] uppercase tracking-wide text-faint">{label}</p>
+                <p className="text-[10px] uppercase tracking-wide text-muted">{label}</p>
               </div>
             ))}
           </div>
@@ -565,13 +567,13 @@ export default function VideoSkip() {
           {queuedError && (
             <p className="mt-3 flex items-center gap-1.5 text-xs text-red-400">
               <AlertTriangle size={12} />
-              Queue updates failing — retrying automatically.
+              {t('vs_queue_poll_error')}
             </p>
           )}
 
           {queue?.current && (
             <p className="mt-3 truncate text-xs text-hayaa-gold">
-              Now: {queue.current.title}
+              {t('vs_now_playing', { title: queue.current.title })}
             </p>
           )}
 
@@ -586,7 +588,7 @@ export default function VideoSkip() {
               ) : (
                 <Plus size={13} />
               )}
-              Queue missing (50)
+              {t('vs_queue_missing')}
             </button>
             <button
               onClick={togglePause}
@@ -594,27 +596,27 @@ export default function VideoSkip() {
               className="flex items-center gap-1.5 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-1.5 text-xs text-gray-300 transition-colors hover:border-hayaa-gold/50 hover:text-white disabled:opacity-40"
             >
               {queue?.paused ? <Play size={13} /> : <Pause size={13} />}
-              {queue?.paused ? 'Resume' : 'Pause'}
+              {queue?.paused ? t('vs_resume') : t('vs_pause')}
             </button>
             <button
               onClick={retryFailed}
               disabled={!!action || (queue?.failed ?? 0) === 0}
               className="flex items-center gap-1.5 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-1.5 text-xs text-gray-300 transition-colors hover:border-hayaa-gold/50 hover:text-white disabled:opacity-40"
             >
-              <RotateCcw size={13} /> Retry failed
+              <RotateCcw size={13} /> {t('vs_retry_failed')}
             </button>
             <button
               onClick={clearQueue}
               disabled={!!action || (queue?.total ?? 0) === 0}
               className="flex items-center gap-1.5 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-1.5 text-xs text-gray-300 transition-colors hover:border-red-400/50 hover:text-red-300 disabled:opacity-40"
             >
-              <Trash2 size={13} /> Clear finished
+              <Trash2 size={13} /> {t('vs_clear_finished')}
             </button>
           </div>
 
           <div className="mt-4 border-t border-hayaa-border/60 pt-3">
-            <p className="mb-2 text-[11px] uppercase tracking-wide text-faint">
-              Recent activity
+            <p className="mb-2 text-[11px] uppercase tracking-wide text-muted">
+              {t('vs_recent_activity')}
             </p>
             {queue?.recent?.length ? (
               <div className="space-y-1.5">
@@ -632,7 +634,7 @@ export default function VideoSkip() {
                     </span>
                     <span className="min-w-0 flex-1 truncate text-gray-300">{row.title}</span>
                     {row.skip_id && (
-                      <span className="text-faint">#{row.skip_id}</span>
+                      <span className="text-muted">#{row.skip_id}</span>
                     )}
                     {row.imported > 0 && (
                       <span className="text-green-500">+{row.imported}</span>
@@ -646,27 +648,26 @@ export default function VideoSkip() {
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-faint">Nothing processed yet.</p>
+              <p className="text-xs text-muted">{t('vs_recent_empty')}</p>
             )}
           </div>
         </section>
 
         {/* Coverage by library */}
         <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
-          <h2 className="text-sm font-semibold text-gray-200">Coverage by library</h2>
+          <h2 className="text-sm font-semibold text-gray-200">{t('vs_by_library')}</h2>
           <p className="mt-1 text-xs text-muted">
-            “Queue missing” targets titles with no VideoSkip data, not titles with
-            no segments.
+            {t('vs_by_library_note')}
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="text-faint">
+              <thead className="text-muted">
                 <tr>
-                  <th className="pb-2 text-left font-medium">Library</th>
-                  <th className="pb-2 text-right font-medium">Titles</th>
-                  <th className="pb-2 text-right font-medium">Segments</th>
-                  <th className="pb-2 text-right font-medium">VideoSkip</th>
-                  <th className="pb-2 text-right font-medium">No VS</th>
+                  <th className="pb-2 text-left font-medium">{t('vs_col_library')}</th>
+                  <th className="pb-2 text-right font-medium">{t('vs_col_titles')}</th>
+                  <th className="pb-2 text-right font-medium">{t('vs_col_segments')}</th>
+                  <th className="pb-2 text-right font-medium">{t('vs_col_videoskip')}</th>
+                  <th className="pb-2 text-right font-medium">{t('vs_col_no_vs')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -681,8 +682,8 @@ export default function VideoSkip() {
                 ))}
                 {!coverage?.libraries.length && (
                   <tr>
-                    <td colSpan={5} className="py-4 text-center text-faint">
-                      No libraries synced yet.
+                    <td colSpan={5} className="py-4 text-center text-muted">
+                      {t('vs_no_libraries')}
                     </td>
                   </tr>
                 )}
@@ -694,16 +695,16 @@ export default function VideoSkip() {
 
       {/* Search */}
       <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
-        <h2 className="text-sm font-semibold text-gray-200">Search the Exchange</h2>
+        <h2 className="text-sm font-semibold text-gray-200">{t('vs_search_title')}</h2>
         <p className="mt-1 text-xs text-muted">
-          Discovery only. Apply a file from the title’s VideoSkip tab in the Library.
+          {t('vs_search_note')}
         </p>
         <div className="mt-3 flex gap-2">
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && search()}
-            placeholder="Movie or show title…"
+            placeholder={t('vs_search_placeholder')}
             className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2 text-sm text-gray-100 placeholder-gray-600 focus:border-hayaa-gold/60 focus:outline-none"
           />
           <button
@@ -712,7 +713,7 @@ export default function VideoSkip() {
             className="flex items-center gap-1.5 rounded-lg bg-hayaa-gold/15 px-3 py-2 text-xs text-hayaa-gold ring-1 ring-inset ring-hayaa-gold/30 transition-colors hover:bg-hayaa-gold/25 disabled:opacity-40"
           >
             {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-            Search
+            {t('common_search')}
           </button>
         </div>
 
@@ -721,7 +722,7 @@ export default function VideoSkip() {
         {results && (
           <div className="mt-3 space-y-2">
             {results.length === 0 && (
-              <p className="text-xs text-faint">No results.</p>
+              <p className="text-xs text-muted">{t('vs_no_results')}</p>
             )}
             {results.slice(0, 8).map(result => (
               <div
@@ -734,17 +735,17 @@ export default function VideoSkip() {
                   </span>
                   {result.year && <span className="text-[11px] text-muted">{result.year}</span>}
                   {result.imdb_id && (
-                    <span className="font-mono text-[10px] text-faint">{result.imdb_id}</span>
+                    <span className="font-mono text-[10px] text-muted">{result.imdb_id}</span>
                   )}
                   <span className="ml-auto text-[11px] text-muted">
-                    {result.skip_files.length} file(s)
+                    {t('vs_file_count', { count: result.skip_files.length })}
                   </span>
                 </div>
                 {result.skip_files.slice(0, 3).map(file => (
                   <p key={file.skip_id} className="mt-1 text-[11px] text-muted">
-                    <span className="text-gray-400">{file.filters || 'No description'}</span>
-                    {' '}· {file.downloads} downloads
-                    {file.recommended && <span className="ml-1 text-hayaa-gold">recommended</span>}
+                    <span className="text-gray-400">{file.filters || t('vs_no_description')}</span>
+                    {' '}· {t('vs_downloads', { count: file.downloads })}
+                    {file.recommended && <span className="ml-1 text-hayaa-gold">{t('vs_recommended')}</span>}
                   </p>
                 ))}
               </div>
@@ -754,11 +755,9 @@ export default function VideoSkip() {
       </section>
 
       <section className="rounded-xl border border-hayaa-border bg-hayaa-card/80 p-4">
-        <h2 className="text-sm font-semibold text-gray-200">Jump scares (films)</h2>
+        <h2 className="text-sm font-semibold text-gray-200">{t('vs_js_title')}</h2>
         <p className="mt-1 text-xs text-muted">
-          Search your library; Cleanplex matches by title/year against WhenJumpScare —
-          no TMDB id needed. Opening this page starts the automatic library check;
-          selecting a result fetches it immediately.
+          {t('vs_js_note')}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <input
@@ -768,8 +767,8 @@ export default function VideoSkip() {
               if (!e.target.value.trim()) setJsResultsVisible(false)
             }}
             onKeyDown={e => e.key === 'Enter' && searchJsFilms(true)}
-            placeholder="Search your films by title…"
-            className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2 text-sm text-gray-100 placeholder-faint"
+            placeholder={t('vs_js_search_placeholder')}
+            className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2 text-sm text-gray-100 placeholder-muted"
           />
           <button
             onClick={() => searchJsFilms(true)}
@@ -777,37 +776,39 @@ export default function VideoSkip() {
             className="btn-outline text-xs"
           >
             {jsSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-            Search
+            {t('common_search')}
           </button>
           <button
             onClick={fetchMissing}
             disabled={!jsResultsVisible || jsSearching || jsLoading || !!jsBulk || jsPending === 0}
             className="btn-outline text-xs"
           >
-            {jsBulk ? `Fetching ${jsBulk.done}/${jsBulk.total}…` : `Fetch missing (${jsPending})`}
+            {jsBulk
+              ? t('vs_fetching', { done: jsBulk.done, total: jsBulk.total })
+              : t('vs_fetch_missing', { count: jsPending })}
           </button>
           <button
             onClick={startCheck}
             disabled={!!jsBulk || jsCheck?.running}
             className="btn-outline text-xs"
           >
-            {jsCheck?.running ? `Checking ${jsCheck.done}/${jsCheck.total}…` : 'Check library'}
+            {jsCheck?.running
+              ? t('vs_checking', { done: jsCheck.done, total: jsCheck.total })
+              : t('vs_check_library')}
           </button>
         </div>
         {jsCheck && (jsCheck.running || jsCheck.done > 0) && (
           <p className="mt-2 text-xs text-muted" role="status">
             {jsCheck.running
-              ? `Checking ${jsCheck.current || '…'} · ${jsCheck.done}/${jsCheck.total}`
-              : `Checked ${jsCheck.done}/${jsCheck.total}`}
-            {' · '}{jsCheck.imported} segment(s) · {jsCheck.matched} matched
-            {' · '}{jsCheck.no_match} no match
-            {jsCheck.failed ? ` · ${jsCheck.failed} failed` : ''}
+              ? t('vs_check_running', { current: jsCheck.current || '…', done: jsCheck.done, total: jsCheck.total })
+              : t('vs_check_checked', { done: jsCheck.done, total: jsCheck.total })}
+            {t('vs_check_stats', { segments: jsCheck.imported, matched: jsCheck.matched, nomatch: jsCheck.no_match })}
+            {jsCheck.failed ? t('vs_check_failed_suffix', { count: jsCheck.failed }) : ''}
           </p>
         )}
         {jsCheck?.last_error && <p className="mt-1 text-xs text-red-400">{jsCheck.last_error}</p>}
-        <p className="mt-2 text-[11px] text-faint">
-          Check library searches WhenJumpScare by title/year at one request per second; a large
-          library can take a while. Already checked films are skipped for seven days.
+        <p className="mt-2 text-[11px] text-muted">
+          {t('vs_check_note')}
         </p>
         {jsResultsVisible && jsFilms.length > 0 && (
           <div className="mt-2 max-h-48 divide-y divide-hayaa-border/60 overflow-y-auto rounded-lg border border-hayaa-border">
@@ -820,22 +821,24 @@ export default function VideoSkip() {
                 <span className="min-w-0 flex-1 truncate">{f.title}{f.year ? ` (${f.year})` : ''}</span>
                 <span className="text-[11px] text-muted">
                   {jsLoading && jsFilm?.plex_guid === f.plex_guid
-                    ? 'fetching…'
+                    ? t('vs_js_row_fetching')
                     : f.segments
-                      ? `${f.segments} jump scare${f.segments === 1 ? '' : 's'}`
-                      : f.cached ? 'no scares' : f.matched ? 'matched' : f.checked ? 'no match' : 'not checked'}
+                      ? t('vs_js_row_scares', { count: f.segments })
+                      : f.cached ? t('vs_js_row_no_scares')
+                        : f.matched ? t('vs_js_row_matched')
+                          : f.checked ? t('vs_js_row_no_match') : t('vs_js_row_unchecked')}
                 </span>
               </button>
             ))}
           </div>
         )}
         {!jsSearching && jsFilms.length === 0 && (
-          <p className="mt-2 text-xs text-muted">No library films with a TMDB id match. Sync the library from Plex first.</p>
+          <p className="mt-2 text-xs text-muted">{t('vs_js_none')}</p>
         )}
         {jsFilm && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-xs text-gray-300">
-              {jsFilm.title}{jsFilm.year ? ` (${jsFilm.year})` : ''} · TMDB {jsFilm.tmdb_id}
+              {jsFilm.title}{jsFilm.year ? ` (${jsFilm.year})` : ''}{t('vs_js_tmdb', { id: jsFilm.tmdb_id })}
             </span>
             <button
               onClick={() => fetchJumpscares(jsFilm.plex_guid)}
@@ -843,7 +846,7 @@ export default function VideoSkip() {
               className="flex items-center gap-1.5 rounded-lg bg-hayaa-gold/15 px-3 py-1.5 text-xs text-hayaa-gold ring-1 ring-inset ring-hayaa-gold/30 disabled:opacity-40"
             >
               {jsLoading ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
-              {jsLoading ? 'Fetching…' : 'Fetch / refresh'}
+              {jsLoading ? t('vs_js_fetching') : t('vs_js_fetch')}
             </button>
           </div>
         )}
@@ -851,8 +854,12 @@ export default function VideoSkip() {
         {jsResult && (
           <p className="mt-2 text-xs text-green-400">
             {jsResult.imported > 0
-              ? `Imported ${jsResult.imported} jump-scare segment(s) from ${jsResult.scares} listed${jsResult.title ? ` for ${jsResult.title}` : ''}.`
-              : jsResult.message || 'No jump scares listed.'}
+              ? t('vs_js_imported', {
+                  segments: jsResult.imported,
+                  listed: jsResult.scares,
+                  title: jsResult.title ? t('vs_js_imported_for', { title: jsResult.title }) : '',
+                })
+              : jsResult.message || t('vs_js_imported_none')}
           </p>
         )}
       </section>

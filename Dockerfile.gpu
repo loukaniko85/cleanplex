@@ -30,9 +30,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python3 -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
 WORKDIR /app
-COPY pyproject.toml LICENSE ./
-RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/deps.txt \
-    && pip install --no-cache-dir -r /tmp/deps.txt
+COPY pyproject.toml LICENSE requirements.lock ./
+# Runtime deps from the hashed lock (no dev/test extras). Regenerate with:
+#   uv export --frozen --no-emit-project --format requirements-txt --hashes --output-file requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 # nudenet pulls CPU onnxruntime; replace it with the CUDA 12.8 build. 1.27+
 # defaults to CUDA 13 on PyPI, so pin the last CUDA 12.8 release that matches
 # this image's CUDA/cuDNN.

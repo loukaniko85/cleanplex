@@ -93,6 +93,10 @@ class HayaaSyncService:
                 await self.run_sync(manual=True, force=force)
             except hayaa.HayaaError:
                 pass  # recorded in hayaa_last_result, which the status shows
+            except Exception:
+                # Fire-and-forget task: log here so the failure is retrieved
+                # and visible instead of surfacing as a never-retrieved warning.
+                logger.exception("Manual Hayaa sync failed")
 
         self._sync_task = asyncio.create_task(_run())
         await asyncio.sleep(0)  # let it take the lock, so the status below says running

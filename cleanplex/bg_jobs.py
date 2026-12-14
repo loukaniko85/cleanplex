@@ -28,8 +28,8 @@ async def get_job_status(job_id: int) -> dict | None:
     if job.get('result_data'):
         try:
             result_data = json.loads(job['result_data'])
-        except:
-            pass
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("Discarding corrupt result_data for job %s: %s", job.get('id'), exc)
     
     return {
         'id': job['id'],

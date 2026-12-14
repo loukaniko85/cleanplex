@@ -1,6 +1,6 @@
 # How It Works
 
-Hayaa for Plex separates heavy analysis from playback so that watching a film requires zero machine learning at playback time.
+Cleanplex separates heavy analysis from playback so that watching a film requires zero machine learning at playback time.
 
 ## 1. Pre-scan (background analysis)
 
@@ -32,4 +32,4 @@ Pages include Dashboard, Browse (Library, Segments, Markers), Analytics, Users a
 
 ## 4. Plex integration
 
-Hayaa for Plex also writes a short **`"Cleanplex scan:"` block into each scanned title's Plex summary** (status, segment count and what found them, false positives and corrections). It is refreshed a couple of seconds after scans, deletes, false-positive marks, relabels and imports, and only touches its own block.
+Cleanplex also writes a short **`"Cleanplex scan:"` block into each scanned title's Plex summary** (status, segment count and what found them, false positives and corrections). It is refreshed a couple of seconds after scans, deletes, false-positive marks, relabels and imports, and only touches its own block.

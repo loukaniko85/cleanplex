@@ -33,13 +33,20 @@ ok()   { printf '\033[1;32m[OK]\033[0m    %s\n' "$*"; }
 die()  { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 
 ssh_run() {
-  ssh -o StrictHostKeyChecking=accept-new \
+  ssh -o StrictHostKeyChecking=yes \
       -o BatchMode=yes \
       "${TARGET}" "$@"
 }
 
 # ── 1. Verify SSH ─────────────────────────────────────────────────────────────
 info "Testing SSH connection to ${TARGET} ..."
+if ! ssh-keygen -F "$REMOTE_HOST" >/dev/null 2>&1; then
+  die "No trusted SSH host key for ${REMOTE_HOST} in ~/.ssh/known_hosts.
+  Verify the fingerprint through a trusted channel, then add the key:
+    ssh-keyscan ${REMOTE_HOST} | tee -a ~/.ssh/known_hosts
+    ssh-keygen -lf <(ssh-keyscan ${REMOTE_HOST} 2>/dev/null)
+  Re-run this script once the host key is trusted."
+fi
 ssh_run true 2>/dev/null || die "SSH failed. Ensure key-based auth is configured for ${TARGET}."
 ok "SSH connection OK"
 
@@ -118,10 +125,10 @@ fi
 if $need_node; then
   log "Node.js 18+ not found — installing ..."
   if [ "$PKG_MGR" = "apt" ]; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - 2>/dev/null
+    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash - 2>/dev/null
     sudo apt-get install -y nodejs
   else
-    sudo dnf module install -y nodejs:20
+    sudo dnf module install -y nodejs:22
   fi
 fi
 log "Node: $(node --version)  npm: $(npm --version)"
@@ -154,7 +161,7 @@ SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 sudo tee "$SERVICE_FILE" > /dev/null <<SERVICE
 [Unit]
 Description=Cleanplex — Plex content filter service
-Documentation=https://github.com/nazmolla/Cleanplex
+Documentation=https://github.com/loukaniko85/Cleanplex
 After=network-online.target
 Wants=network-online.target
 

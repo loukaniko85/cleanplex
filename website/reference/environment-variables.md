@@ -8,10 +8,13 @@
 | `CLEANPLEX_LOG_FILE` | none | Write the log to this file, rotated at 10 MB with 4 backups, instead of stdout. The macOS install script sets it to `~/.cleanplex/cleanplex.log` |
 | `CLEANPLEX_NICE` | `10` | How much to lower the service's CPU priority at startup, so Plex's transcoder wins when the scanner is busy. `0` leaves the priority alone |
 | `CLEANPLEX_CORS_ORIGINS` | none | Comma-separated origins allowed to call the API from another site; same-origin use needs nothing |
+| `CLEANPLEX_AUTH_PASSWORD` (+ `CLEANPLEX_AUTH_USER`, default `admin`) | none | Optional HTTP Basic auth for the web UI and API. Without it the UI/API have no login (startup logs a warning) |
+| `CLEANPLEX_AUTH_PASSWORD_FILE` | none | Read the Basic auth password from a file instead (Docker secret) |
+| `CLEANPLEX_REQUIRE_AUTH` | `0` | `1` refuses to start unless an auth password above is configured |
 | `CLEANPLEX_PROXY_PORT` | `7981` | Port of the stream proxy the front door talks to; `0` turns it off |
 | `CLEANPLEX_PROXY_HOST` | `CLEANPLEX_HOST` | Bind address of the stream proxy. The service installers set `127.0.0.1`: only `nginx` needs it |
 | `CLEANPLEX_PLEX_DATA` | per OS | The folder that contains `Library/Application Support/Plex Media Server` (a Plex Docker volume's `/config`), for a layout the front door cannot find itself |
-| `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | `host:port` the front door and Hayaa for Plex reach Plex at (Plex in another container) |
+| `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | `host:port` the front door and Cleanplex reach Plex at (Plex in another container) |
 | `CLEANPLEX_PLEX_URL` / `CLEANPLEX_PLEX_TOKEN` | from Plex's folder | Docker: set the Plex URL and token without the web UI; they override saved values on every start |
 | `CLEANPLEX_FRONTDOOR` | `1` | Docker: `0` runs without the front door (no `nginx`, no stream filtering) |
 | `CLEANPLEX_CONFIGURE_PLEX` | `1` | Docker: switch Plex Relay and DLNA off on the first start |

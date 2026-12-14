@@ -19,7 +19,7 @@ from pathlib import Path
 from .logger import get_logger
 from . import database as db
 from . import events
-from .frame_extractor import _FFMPEG_BIN, _FFPROBE_BIN
+from .frame_extractor import _FFMPEG_BIN, _FFPROBE_BIN, reap_process
 
 logger = get_logger(__name__)
 
@@ -136,7 +136,12 @@ async def extract_embedded_subtitle(file_path: str, language: str = "eng") -> st
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    out, _ = await probe.communicate()
+    try:
+        out, _ = await asyncio.wait_for(probe.communicate(), timeout=30)
+    except Exception:
+        if probe.returncode is None:
+            await reap_process(probe)
+        return None
     if probe.returncode != 0:
         return None
 
@@ -163,7 +168,12 @@ async def extract_embedded_subtitle(file_path: str, language: str = "eng") -> st
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    srt_out, _ = await proc.communicate()
+    try:
+        srt_out, _ = await asyncio.wait_for(proc.communicate(), timeout=120)
+    except Exception:
+        if proc.returncode is None:
+            await reap_process(proc)
+        return None
     if proc.returncode != 0 or not srt_out:
         return None
     return srt_out.decode("utf-8", errors="replace")

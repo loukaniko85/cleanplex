@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import time
@@ -22,6 +23,28 @@ from plexapi.exceptions import PlexApiException
 from .logger import get_logger
 
 logger = get_logger(__name__)
+
+_HOSTNAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*")
+_LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".intranet")
+
+
+def _is_safe_client_address(address: str) -> bool:
+    """True only for player addresses direct commands may be sent to.
+
+    The address comes from Plex session metadata, so treat it as untrusted:
+    direct commands carry the Plex token. Allow loopback/private/link-local
+    IPs (incl. CGNAT/Tailscale) and single-label or clearly-local hostnames;
+    reject public IPs, public-looking hostnames, and URL-breaker characters.
+    """
+    if not address or re.search(r"[\s/?#@\\%_:]", address):
+        return False
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        if not _HOSTNAME_RE.fullmatch(address):
+            return False
+        return "." not in address or address.lower().endswith(_LOCAL_SUFFIXES)
+    return not ip.is_global
 
 
 @dataclass
@@ -342,11 +365,14 @@ class PlexClient:
             "X-Plex-Device-Name": "Cleanplex",
             "X-Plex-Platform": "Windows",
         }
+        # Header-token variants first: a token in the URL lands in client/proxy
+        # access logs. The query-token variants stay as a last resort for
+        # clients that ignore the header.
         return [
-            (f"{base}&X-Plex-Token={self.token}", {"X-Plex-Target-Client-Identifier": client_identifier}),
             (base, {"X-Plex-Token": self.token, "X-Plex-Target-Client-Identifier": client_identifier}),
-            (f"{base}&X-Plex-Token={self.token}", full_headers),
             (base, {"X-Plex-Token": self.token, **full_headers}),
+            (f"{base}&X-Plex-Token={self.token}", {"X-Plex-Target-Client-Identifier": client_identifier}),
+            (f"{base}&X-Plex-Token={self.token}", full_headers),
         ]
 
     async def _try_proxy(self, path: str, client_identifier: str) -> bool:
@@ -364,6 +390,12 @@ class PlexClient:
         self, path: str, client_identifier: str, address: str, port: int, variant: int
     ) -> bool:
         """Send one specific direct-control attempt. Returns True on a 2xx response."""
+        if not _is_safe_client_address(address) or not (1 <= port <= 65535):
+            logger.warning(
+                "Refusing direct command to untrusted client address %r:%d (client=%s)",
+                address, port, client_identifier,
+            )
+            return False
         base = f"http://{address}:{port}{path}"
         variants = self._direct_variants(base, client_identifier)
         if variant >= len(variants):
@@ -741,6 +773,12 @@ class PlexClient:
             show_rating_key = str(getattr(item, "grandparentRatingKey", "") or "")
             season_rating_key = str(getattr(item, "parentRatingKey", "") or "")
             result = (show_guid, show_title, show_thumb, show_rating_key, season_rating_key)
+            if len(self._show_art_cache) >= 2048:
+                # Expired entries are only dropped when their key is re-asked;
+                # prune them here so the cache cannot grow past the library.
+                for stale in [k for k, (ts, _) in self._show_art_cache.items()
+                              if now - ts >= _SHOW_ART_CACHE_TTL_S]:
+                    del self._show_art_cache[stale]
             self._show_art_cache[rating_key] = (now, result)
             return result
         except Exception as exc:
@@ -898,6 +936,19 @@ def get_client() -> PlexClient:
     return _client
 
 
+def _log_close_failure(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning("Failed to close replaced PlexClient: %r", task.exception())
+
+
+async def close_client() -> None:
+    """Close the module-level client's HTTP pool (called at shutdown)."""
+    global _client
+    if _client is not None:
+        await _client.close()
+        _client = None
+
+
 def init_client(url: str, token: str) -> PlexClient:
     """Create (or replace) the module-level PlexClient singleton.
 
@@ -905,13 +956,14 @@ def init_client(url: str, token: str) -> PlexClient:
     are not leaked on settings changes or reconnects.
     """
     global _client
-    if _client is not None:
-        # Schedule close on the running event loop without blocking the caller.
+    old, _client = _client, PlexClient(url, token)
+    if old is not None:
+        # Schedule close on the running event loop without blocking the caller;
+        # the done-callback retrieves any failure instead of leaking a warning.
         try:
-            loop = asyncio.get_event_loop()
-            if not loop.is_closed():
-                loop.create_task(_client.close())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
-            pass  # no running loop — process is tearing down
-    _client = PlexClient(url, token)
+            pass  # no running loop — previous client is left to process teardown
+        else:
+            loop.create_task(old.close()).add_done_callback(_log_close_failure)
     return _client

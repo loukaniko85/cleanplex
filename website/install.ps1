@@ -1,25 +1,32 @@
-﻿# One-line installer / updater / uninstaller for Hayaa for Plex (Windows PowerShell 5.1+).
+﻿# One-line installer / updater / uninstaller for Cleanplex (Windows PowerShell 5.1+).
 # Usage:
-#   irm https://nazmolla.github.io/Cleanplex/install.ps1 | iex
-#   $env:HAYAA_ALLOW_NETWORK="1"; irm https://nazmolla.github.io/Cleanplex/install.ps1 | iex
-#   $env:HAYAA_UNINSTALL="1"; irm https://nazmolla.github.io/Cleanplex/install.ps1 | iex
+#   irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
+#   $env:CLEANPLEX_ALLOW_NETWORK="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
+#   $env:CLEANPLEX_UNINSTALL="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
 
-# Options come from environment variables, because `irm ... | iex` cannot pass parameters:
-#   HAYAA_ALLOW_NETWORK=1, HAYAA_FRONTDOOR=1 or 0, HAYAA_UNINSTALL=1, HAYAA_BUNDLE_URL=<url or path>
-$Uninstall = $env:HAYAA_UNINSTALL -eq "1"
-$AllowNetwork = $env:HAYAA_ALLOW_NETWORK -eq "1"
-$Frontdoor = $env:HAYAA_FRONTDOOR -eq "1"
-$NoFrontdoor = $env:HAYAA_FRONTDOOR -eq "0"
+# Options come from environment variables, because `irm ... | iex` cannot pass parameters.
+# CLEANPLEX_* names are primary; legacy HAYAA_* names are still accepted:
+#   CLEANPLEX_ALLOW_NETWORK=1, CLEANPLEX_FRONTDOOR=1 or 0, CLEANPLEX_UNINSTALL=1,
+#   CLEANPLEX_BUNDLE_URL=<url or path>
+$UninstallRaw = if ($env:CLEANPLEX_UNINSTALL) { $env:CLEANPLEX_UNINSTALL } else { $env:HAYAA_UNINSTALL }
+$AllowNetworkRaw = if ($env:CLEANPLEX_ALLOW_NETWORK) { $env:CLEANPLEX_ALLOW_NETWORK } else { $env:HAYAA_ALLOW_NETWORK }
+$FrontdoorRaw = if ($env:CLEANPLEX_FRONTDOOR) { $env:CLEANPLEX_FRONTDOOR } else { $env:HAYAA_FRONTDOOR }
+$Uninstall = $UninstallRaw -eq "1"
+$allowNet = $AllowNetworkRaw -eq "1"
+$Frontdoor = $FrontdoorRaw -eq "1"
+$NoFrontdoor = $FrontdoorRaw -eq "0"
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# Kept as "HayaaForPlex" so upgrades and uninstallers find the existing install.
 $AppDir = Join-Path $env:LOCALAPPDATA "HayaaForPlex"
 $DataDir = Join-Path $env:USERPROFILE ".cleanplex"
+# Kept for upgrade/uninstall compatibility with existing scheduled tasks.
 $TaskName = "Hayaa for Plex"
 $Port = 7979
-$DefaultBundleUrl = "https://github.com/nazmolla/Cleanplex/releases/latest/download/hayaa-for-plex.zip"
-$InstallDocsUrl = "https://nazmolla.github.io/Cleanplex/getting-started/installation/"
+$DefaultBundleUrl = "https://github.com/loukaniko85/Cleanplex/releases/latest/download/cleanplex.zip"
+$InstallDocsUrl = "https://loukaniko85.github.io/Cleanplex/getting-started/installation/"
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
@@ -49,9 +56,10 @@ function Stop-HayaaApp([string]$InstallDir, [string]$ScheduledTaskName) {
 }
 
 # ── Uninstall ─────────────────────────────────────────────────────────────────
-if ($Uninstall -or ($env:HAYAA_UNINSTALL -eq "1")) {
+if ($Uninstall) {
+    Remove-Item Env:CLEANPLEX_UNINSTALL -ErrorAction SilentlyContinue
     Remove-Item Env:HAYAA_UNINSTALL -ErrorAction SilentlyContinue
-    Write-Step "Uninstalling Hayaa for Plex..."
+    Write-Step "Uninstalling Cleanplex..."
     Stop-HayaaApp -InstallDir $AppDir -ScheduledTaskName $TaskName
     try {
         Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -59,7 +67,7 @@ if ($Uninstall -or ($env:HAYAA_UNINSTALL -eq "1")) {
     if (Test-Path $AppDir) {
         Remove-Item -LiteralPath $AppDir -Recurse -Force
     }
-    Write-Ok "Hayaa for Plex has been removed."
+    Write-Ok "Cleanplex has been removed."
     Write-Host "    Your settings and scanned library were kept in: $DataDir"
     return
 }
@@ -69,31 +77,59 @@ $plexKey = "HKCU:\Software\Plex, Inc.\Plex Media Server"
 if (Test-Path $plexKey) {
     Write-Ok "Found Plex Media Server for your Windows account."
 } else {
-    Write-Host "[ERROR] Plex Media Server was not found on this computer. Install Hayaa for Plex on the computer that runs Plex." -ForegroundColor Red
+    Write-Host "[ERROR] Plex Media Server was not found on this computer. Install Cleanplex on the computer that runs Plex." -ForegroundColor Red
     Write-Host "        See all install options: $InstallDocsUrl"
     throw "Plex Media Server was not found on this computer."
 }
 
 # ── Network binding choice ────────────────────────────────────────────────────
-$allowNet = $AllowNetwork -or ($env:HAYAA_ALLOW_NETWORK -eq "1")
 $bindHost = if ($allowNet) { "0.0.0.0" } else { "127.0.0.1" }
 if ($allowNet) {
-    Write-Warn "Network access enabled: anyone on your network can open and change Hayaa for Plex because it has no login."
+    Write-Warn "Network access enabled: anyone on your network can open and change Cleanplex because it has no login."
 }
 
 # ── Download & extract bundle (preserving .venv and .uv) ──────────────────────
-$bundleUrl = if ($env:HAYAA_BUNDLE_URL) { $env:HAYAA_BUNDLE_URL } else { $DefaultBundleUrl }
+$bundleUrl = if ($env:CLEANPLEX_BUNDLE_URL) { $env:CLEANPLEX_BUNDLE_URL } elseif ($env:HAYAA_BUNDLE_URL) { $env:HAYAA_BUNDLE_URL } else { $DefaultBundleUrl }
 $tmpRoot = Join-Path $env:TEMP ("hayaa-install-" + [guid]::NewGuid().ToString("N"))
-$tmpZip = Join-Path $tmpRoot "hayaa-for-plex.zip"
+$tmpZip = Join-Path $tmpRoot "cleanplex.zip"
 $tmpExtract = Join-Path $tmpRoot "extracted"
 New-Item -ItemType Directory -Path $tmpExtract -Force | Out-Null
 
 try {
-    Write-Step "Downloading Hayaa for Plex..."
-    if (Test-Path -LiteralPath $bundleUrl) {
+    Write-Step "Downloading Cleanplex..."
+    $bundleIsLocal = Test-Path -LiteralPath $bundleUrl
+    if ($bundleIsLocal) {
         Copy-Item -LiteralPath $bundleUrl -Destination $tmpZip -Force
     } else {
         Invoke-WebRequest -UseBasicParsing -Uri $bundleUrl -OutFile $tmpZip
+    }
+
+    # Local file bundles are trusted (path given by the user); remote bundles
+    # must match the .sha256 published next to them by the release workflow.
+    if (-not $bundleIsLocal) {
+        Write-Step "Verifying bundle checksum..."
+        $shaUrl = "$bundleUrl.sha256"
+        $shaFile = Join-Path $tmpRoot "cleanplex.zip.sha256"
+        $checksumDownloaded = $true
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $shaUrl -OutFile $shaFile
+        } catch {
+            $checksumDownloaded = $false
+        }
+        if (-not $checksumDownloaded) {
+            if ($env:CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE -eq "1") {
+                Write-Warn "Could not download the checksum; continuing because CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE=1."
+            } else {
+                throw "Could not download $shaUrl. Re-run with `$env:CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE='1' to install without verification."
+            }
+        } else {
+            $expected = ((Get-Content -LiteralPath $shaFile -TotalCount 1) -split '\s+')[0]
+            $actual = (Get-FileHash -LiteralPath $tmpZip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if (-not $expected -or $expected.ToLowerInvariant() -ne $actual) {
+                throw "Bundle checksum mismatch (expected $expected, got $actual). Refusing to install."
+            }
+            Write-Ok "Bundle checksum verified."
+        }
     }
 
     Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpExtract -Force
@@ -135,7 +171,12 @@ $env:UV_NO_MODIFY_PATH = "1"
 
 if (-not (Test-Path $uvExe)) {
     Write-Step "Setting up Python installer (uv)..."
-    Invoke-RestMethod -UseBasicParsing "https://astral.sh/uv/install.ps1" | Invoke-Expression
+    # Pinned uv installer (same version as the shell installers), downloaded
+    # to a file first instead of piping the latest script into Invoke-Expression.
+    $uvInstaller = Join-Path $env:TEMP "cleanplex-uv-installer.ps1"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-installer.ps1" -OutFile $uvInstaller
+    & $uvInstaller
+    Remove-Item -LiteralPath $uvInstaller -Force -ErrorAction SilentlyContinue
 }
 
 $venvDir = Join-Path $AppDir ".venv"
@@ -146,9 +187,11 @@ if (-not (Test-Path $venvPython)) {
     if ($LASTEXITCODE -ne 0) { throw "Failed to create Python environment." }
 }
 
-Write-Step "Installing Hayaa for Plex..."
-& $uvExe pip install --python $venvPython --reinstall-package cleanplex $AppDir
-if ($LASTEXITCODE -ne 0) { throw "Failed to install Hayaa for Plex Python package." }
+Write-Step "Installing Cleanplex..."
+& $uvExe pip install --python $venvPython --require-hashes -r (Join-Path $AppDir "requirements.lock")
+if ($LASTEXITCODE -ne 0) { throw "Failed to install Python dependencies." }
+& $uvExe pip install --python $venvPython --no-deps --reinstall-package cleanplex $AppDir
+if ($LASTEXITCODE -ne 0) { throw "Failed to install Cleanplex Python package." }
 Write-Ok "Python environment ready."
 
 # ── Ensure ffmpeg ─────────────────────────────────────────────────────────────
@@ -205,13 +248,17 @@ $settings = New-ScheduledTaskSettingsSet `
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 
-# ── Optional Windows Firewall rule (only when HAYAA_ALLOW_NETWORK=1) ───────
+# ── Optional Windows Firewall rule (only when CLEANPLEX_ALLOW_NETWORK=1) ───────
 if ($allowNet) {
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $fwCommand = "New-NetFirewallRule -DisplayName 'Hayaa for Plex (Web UI)' -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow"
+    $fwRuleName = "Cleanplex (Web UI)"
+    # Remove the old Hayaa-named rule too so upgrades do not leave a stale entry.
+    $legacyFwRuleName = "Hayaa for Plex (Web UI)"
+    $fwCommand = "New-NetFirewallRule -DisplayName '$fwRuleName' -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow"
     if ($isAdmin) {
-        Remove-NetFirewallRule -DisplayName "Hayaa for Plex (Web UI)" -ErrorAction SilentlyContinue
-        New-NetFirewallRule -DisplayName "Hayaa for Plex (Web UI)" -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
+        Remove-NetFirewallRule -DisplayName $legacyFwRuleName -ErrorAction SilentlyContinue
+        Remove-NetFirewallRule -DisplayName $fwRuleName -ErrorAction SilentlyContinue
+        New-NetFirewallRule -DisplayName $fwRuleName -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
         Write-Ok "Added Windows Firewall rule for port $Port (Private networks)."
     } else {
         Write-Warn "To let other devices on your network reach port $Port, run this in an Administrator PowerShell:"
@@ -222,7 +269,7 @@ if ($allowNet) {
 Start-ScheduledTask -TaskName $TaskName
 
 # ── Wait for Web UI ───────────────────────────────────────────────────────────
-Write-Step "Waiting for Hayaa for Plex to start..."
+Write-Step "Waiting for Cleanplex to start..."
 $ready = $false
 $probeUrl = "http://127.0.0.1:$Port/"
 for ($i = 0; $i -lt 60; $i++) {
@@ -242,10 +289,6 @@ if ($Frontdoor) {
     $fdChoice = "yes"
 } elseif ($NoFrontdoor) {
     $fdChoice = "no"
-} elseif ($env:HAYAA_FRONTDOOR -eq "1") {
-    $fdChoice = "yes"
-} elseif ($env:HAYAA_FRONTDOOR -eq "0") {
-    $fdChoice = "no"
 }
 
 Write-Host ""
@@ -253,7 +296,7 @@ Write-Host "  The front door opens nothing new to the internet: clients keep usi
 if (-not $fdChoice) {
     $ans = ""
     try {
-        $ans = Read-Host "  Also filter Plex on every device (TVs, phones, web)? This routes Plex's port 32400 through Hayaa's front door. [Y/n]"
+        $ans = Read-Host "  Also filter Plex on every device (TVs, phones, web)? This routes Plex's port 32400 through Cleanplex's front door. [Y/n]"
     } catch { $ans = "" }
     # Yes unless the user says no: without the front door only some Plex apps can be filtered.
     if ($ans -match '^(n|no)$') { $fdChoice = "no" } else { $fdChoice = "yes" }
@@ -284,7 +327,7 @@ if ($allowNet) {
 Write-Host ""
 if ($ready) {
     Start-Process $openUrl
-    Write-Ok "Hayaa for Plex is running. Open $displayUrl to finish setup."
+    Write-Ok "Cleanplex is running. Open $displayUrl to finish setup."
 } else {
-    Write-Warn "Hayaa for Plex is still starting up. Open $displayUrl in a moment to finish setup."
+    Write-Warn "Cleanplex is still starting up. Open $displayUrl in a moment to finish setup."
 }

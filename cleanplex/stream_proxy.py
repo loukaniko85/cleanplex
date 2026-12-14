@@ -549,6 +549,15 @@ class PlexTvUsers:
         self._client = httpx.AsyncClient(base_url="https://plex.tv", transport=transport, timeout=3)
         self._cache: dict[str, tuple[float, str | None]] = {}
 
+    def _store(self, token: str, expires: float, name: str | None) -> None:
+        if len(self._cache) > 256:
+            now = time.monotonic()
+            for stale in [k for k, (exp, _) in self._cache.items() if exp <= now]:
+                del self._cache[stale]
+            if len(self._cache) > 256:
+                self._cache.clear()
+        self._cache[token] = (expires, name)
+
     async def __call__(self, token: str) -> str | None:
         cached = self._cache.get(token)
         if cached and cached[0] > time.monotonic():
@@ -562,12 +571,12 @@ class PlexTvUsers:
             data = resp.json()
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Could not identify the Plex user for a token: %s", exc)
-            self._cache[token] = (time.monotonic() + self.FAIL_TTL_S, None)
+            self._store(token, time.monotonic() + self.FAIL_TTL_S, None)
             return None
         # Managed users have no username; their title is what Plex shows (and what sessions report).
         name = data.get("username") or data.get("title") or None
         if name:
-            self._cache[token] = (time.monotonic() + self.TTL_S, name)
+            self._store(token, time.monotonic() + self.TTL_S, name)
         return name
 
     async def aclose(self) -> None:
@@ -792,12 +801,19 @@ def create_proxy_app(
         if cached and cached[0] > time.monotonic():
             decision = cached[1]
         else:
+            if cached:
+                del state["part_decisions"][key]  # expired: drop it, don't let stale keys accumulate
             client_id = params.get("X-Plex-Client-Identifier") or request.headers.get("x-plex-client-identifier", "")
             product = params.get("X-Plex-Product") or request.headers.get("x-plex-product", "")
             decision = await decide(
                 policy, rating_key, client_id, _remote_ip(request), plex_token, product, version_id=version_id
             )
-            state["part_decisions"][key] = (time.monotonic() + _PART_DECISION_TTL_S, decision)
+            decisions = state["part_decisions"]
+            if len(decisions) > 256:
+                now = time.monotonic()
+                for stale in [k for k, (expires, _) in decisions.items() if expires <= now]:
+                    del decisions[stale]
+            decisions[key] = (time.monotonic() + _PART_DECISION_TTL_S, decision)
         if decision.inject:
             # Fail closed: the original file of a flagged version cannot be edited.
             logger.info("Refused direct file request for rating key %s (version %s): %s",

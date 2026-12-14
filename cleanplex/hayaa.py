@@ -394,6 +394,12 @@ def _public_link() -> dict[str, Any] | None:
     return {k: _link[k] for k in ("status", "user_code", "verification_uri", "expires_in_s", "error")}
 
 
+def _log_link_failure(task: asyncio.Task) -> None:
+    """Retrieve the poll task's exception so a failure outside _poll_link's own handling still shows."""
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("Hayaa sign-in poll task failed: %r", task.exception())
+
+
 async def start_link() -> dict[str, Any]:
     """Ask Hayaa for a device code and start polling in the background; returns what to show."""
     global _link, _link_task
@@ -414,6 +420,7 @@ async def start_link() -> dict[str, Any]:
         "device_code": d["device_code"],
     }
     _link_task = asyncio.create_task(_poll_link(d["device_code"], int(d.get("interval", 5)), expires_at))
+    _link_task.add_done_callback(_log_link_failure)
     return _public_link() or {}
 
 

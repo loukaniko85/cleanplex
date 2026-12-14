@@ -1,6 +1,6 @@
 [Unit]
 Description=Cleanplex — Plex content filter service
-Documentation=https://github.com/nazmolla/Cleanplex
+Documentation=https://github.com/loukaniko85/Cleanplex
 After=network-online.target
 Wants=network-online.target
 
@@ -14,9 +14,10 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=cleanplex
 
-# Optional: run as a dedicated user
-# User=cleanplex
-# Group=cleanplex
+# Run as a dedicated service account. Create it first with:
+#   useradd -r -s /usr/sbin/nologin cleanplex
+User=cleanplex
+Group=cleanplex
 
 # Data directory (override default ~/.cleanplex)
 # Environment=CLEANPLEX_DATA=/var/lib/cleanplex

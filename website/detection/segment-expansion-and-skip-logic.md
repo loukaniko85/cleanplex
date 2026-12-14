@@ -2,7 +2,7 @@
 
 ## Fallback skipping behavior
 
-**Default behavior:** When a segment is detected (for example, `30s–60s`), Hayaa for Plex automatically:
+**Default behavior:** When a segment is detected (for example, `30s–60s`), Cleanplex automatically:
 
 1. **Widens the segment** by the Pre and Post Buffer settings → `27s–63s` at the `3000ms` defaults
 2. **Monitors with a lookahead** of one poll interval — the filter triggers before the widened start to absorb polling latency

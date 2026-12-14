@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { api } from '../../api/client'
 import Modal from '../Modal'
-import { useLiveRefresh } from '../../api/events'
 import {
-  Film, Tv, ChevronRight, ChevronDown, RefreshCw, Play, Save,
+  ChevronRight, ChevronDown, RefreshCw, Play, Save,
   AlertCircle, CheckCircle, Loader2, Trash2, Plus, Tv2,
 } from 'lucide-react'
-import { translate, useT, type TranslateFn } from '../../i18n'
-
-interface Library {
-  id: string
-  title: string
-  type: string
-}
+import { useT } from '../../i18n'
 
 export interface TitleRow {
   plex_guid: string
@@ -41,22 +34,6 @@ interface PlexMarker {
   synced_at: string
 }
 
-interface SeasonGroup {
-  season: string
-  episodes: TitleRow[]
-  total_markers: number
-}
-
-interface ShowGroup {
-  show_key: string
-  show_title: string
-  poster_url: string
-  show_rating_key: string
-  seasons: SeasonGroup[]
-  episodes: TitleRow[]   // flat list for filtering
-  total_markers: number
-}
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function msToTimecode(ms: number): string {
@@ -66,62 +43,6 @@ function msToTimecode(ms: number): string {
   const s = totalSec % 60
   const frac = Math.floor((ms % 1000) / 10).toString().padStart(2, '0')
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${frac}`
-}
-
-const defaultT: TranslateFn = (key, vars) => translate('en', key, vars)
-
-function parseEpisodeTitle(title: string, t: TranslateFn = defaultT) {
-  const parts = title.split(' – ')
-  return parts.length >= 3
-    ? { show: parts[0].trim(), season: parts[1].trim(), episode: parts.slice(2).join(' – ').trim() }
-    : { show: t('unknown_show'), season: t('unknown_season'), episode: title }
-}
-
-// Extract leading number from season label for numeric ordering ("Series 10" → 10, "None" → 0).
-function seasonSortKey(s: string): number {
-  const m = s.match(/\d+/)
-  return m ? parseInt(m[0], 10) : 0
-}
-
-function groupByShow(titles: TitleRow[]): ShowGroup[] {
-  const showMap = new Map<string, { show_title: string; poster_url: string; show_rating_key: string; seasons: Map<string, TitleRow[]> }>()
-  for (const t of titles) {
-    const key = t.show_guid || t.show_rating_key || t.show_title || t.title
-    const parsed = parseEpisodeTitle(t.title)
-    if (!showMap.has(key)) {
-      showMap.set(key, {
-        show_title: t.show_title || parsed.show,
-        poster_url: t.poster_url,
-        show_rating_key: t.show_rating_key,
-        seasons: new Map(),
-      })
-    }
-    const entry = showMap.get(key)!
-    if (!entry.seasons.has(parsed.season)) entry.seasons.set(parsed.season, [])
-    entry.seasons.get(parsed.season)!.push(t)
-  }
-
-  return Array.from(showMap.entries())
-    .map(([show_key, entry]) => {
-      const seasons: SeasonGroup[] = Array.from(entry.seasons.entries())
-        .map(([season, eps]) => ({
-          season,
-          episodes: eps,
-          total_markers: eps.reduce((s, e) => s + e.marker_count, 0),
-        }))
-        .sort((a, b) => seasonSortKey(a.season) - seasonSortKey(b.season))
-      const episodes = seasons.flatMap(s => s.episodes)
-      return {
-        show_key,
-        show_title: entry.show_title,
-        poster_url: entry.poster_url,
-        show_rating_key: entry.show_rating_key,
-        seasons,
-        episodes,
-        total_markers: episodes.reduce((s, e) => s + e.marker_count, 0),
-      }
-    })
-    .sort((a, b) => a.show_title.localeCompare(b.show_title))
 }
 
 // ── Marker count badge ────────────────────────────────────────────────────────

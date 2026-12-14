@@ -8,7 +8,9 @@
 # turns enforcement on and switches Plex Relay and DLNA off (CLEANPLEX_CONFIGURE_PLEX=false skips that).
 services:
   plex:
-    image: lscr.io/linuxserver/plex:latest
+    # Digest-pinned on purpose: bump deliberately (and re-test) rather than
+    # following :latest, so a surprise upstream release cannot change this stack.
+    image: lscr.io/linuxserver/plex@sha256:45555824a9d1559dea24d68a41fa2feed4dfccd584a87314530add33585451ea
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     read_only: true

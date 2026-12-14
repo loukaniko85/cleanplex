@@ -200,6 +200,17 @@ async def _amain() -> None:
         if task.done() and not task.cancelled() and task.exception():
             logger.error("Task %s failed: %r", task.get_name(), task.exception())
     await videoskip.close_client()
+    # Close the other process-wide HTTP pools too, rather than leaving their
+    # sockets to process exit; return_exceptions keeps one failed close from
+    # skipping the rest.
+    from . import hayaa, whenjumpscare
+
+    await asyncio.gather(
+        plex_mod.close_client(),
+        whenjumpscare.close_client(),
+        hayaa.close(),
+        return_exceptions=True,
+    )
 
 
 def main() -> None:

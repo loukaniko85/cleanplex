@@ -3,17 +3,15 @@ title: Home
 ---
 
 <div class="hayaa-hero" markdown>
-<img src="assets/hayaa-icon.png" alt="Hayaa for Plex icon" width="128">
+<img src="assets/hayaa-icon.png" alt="Cleanplex icon" width="128">
 
-# Hayaa for Plex <small>(formerly Cleanplex)</small>
+# Cleanplex
 
 A home server service that watches your Plex streams and, for the accounts you choose, **skips or mutes** nudity and profanity.
 </div>
 
-!!! note "Cleanplex is becoming Hayaa for Plex"
-    Only the name and look change for now: the repository, the Docker images (`ghcr.io/nazmolla/cleanplex`, `mnazmi/cleanplex`), settings, and data all stay the same, and nothing needs updating.
-
-    Hayaa for Plex is an independent project; it works with Plex but is not made or endorsed by Plex.
+!!! note "Independent project"
+    Cleanplex is an independent project; it works with Plex but is not made or endorsed by Plex. This site documents the `loukaniko85` fork: the repository is `github.com/loukaniko85/Cleanplex` and the Docker image is `ghcr.io/loukaniko85/cleanplex`.
 
 Scenes are found ahead of time by scanning your library locally—or imported from skip files other people have made—so at playback time it is only a database lookup.
 
@@ -49,7 +47,7 @@ Scenes are found ahead of time by scanning your library locally—or imported fr
 
 ## Quick links
 
-- [Install Hayaa for Plex](getting-started/installation.md) — Docker, Unraid, macOS, Linux, and Windows setup
+- [Install Cleanplex](getting-started/installation.md) — Docker, Unraid, macOS, Linux, and Windows setup
 - [How it works](guide/how-it-works.md) — Pre-scan, playback monitoring, web UI, and Plex integration
 - [Hayaa community sync](hayaa-sync.md) — Scan once, share time ranges and labels (never titles or frames), and verify locally
-- [GitHub repository](https://github.com/nazmolla/Cleanplex) — Source code, releases, and issue tracker
+- [GitHub repository](https://github.com/loukaniko85/Cleanplex) — Source code, releases, and issue tracker

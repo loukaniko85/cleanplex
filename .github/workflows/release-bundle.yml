@@ -21,11 +21,12 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -58,6 +59,14 @@ jobs:
           VERSION="${TAG#v}"
           tar -czf "cleanplex-${VERSION}.tar.gz" -C bundle .
           (cd bundle && zip -qr "../cleanplex-${VERSION}.zip" .)
+          # Version-less aliases are what the one-line installers fetch from
+          # /releases/latest/download; keep them byte-identical.
+          cp "cleanplex-${VERSION}.tar.gz" cleanplex.tar.gz
+          cp "cleanplex-${VERSION}.zip" cleanplex.zip
+          sha256sum "cleanplex-${VERSION}.tar.gz" > "cleanplex-${VERSION}.tar.gz.sha256"
+          sha256sum "cleanplex-${VERSION}.zip" > "cleanplex-${VERSION}.zip.sha256"
+          sha256sum cleanplex.tar.gz > cleanplex.tar.gz.sha256
+          sha256sum cleanplex.zip > cleanplex.zip.sha256
 
       - name: Attach bundles to GitHub release
         run: |
@@ -65,4 +74,8 @@ jobs:
             gh release create "$TAG" --generate-notes
           fi
           VERSION="${TAG#v}"
-          gh release upload "$TAG" "cleanplex-${VERSION}.tar.gz" "cleanplex-${VERSION}.zip" --clobber
+          gh release upload "$TAG" \
+            "cleanplex-${VERSION}.tar.gz" "cleanplex-${VERSION}.zip" \
+            "cleanplex-${VERSION}.tar.gz.sha256" "cleanplex-${VERSION}.zip.sha256" \
+            cleanplex.tar.gz cleanplex.zip \
+            cleanplex.tar.gz.sha256 cleanplex.zip.sha256 --clobber

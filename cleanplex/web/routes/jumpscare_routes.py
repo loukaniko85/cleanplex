@@ -198,6 +198,12 @@ class CheckPayload(BaseModel):
     limit: int = 0
 
 
+def _log_check_failure(task: asyncio.Task) -> None:
+    """Retrieve a finished sweep's exception so it is logged, not leaked as unretrieved."""
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("Jump-scare library check task failed: %r", task.exception())
+
+
 @router.post("/library/check")
 async def start_library_check(payload: CheckPayload):
     """Start the background title-match/apply sweep over the library."""
@@ -205,6 +211,7 @@ async def start_library_check(payload: CheckPayload):
     if _check_task is not None and not _check_task.done():
         return {"started": False, **_check_state}
     _check_task = asyncio.create_task(_run_library_check(payload.limit))
+    _check_task.add_done_callback(_log_check_failure)
     return {"started": True, **_check_state}
 
 

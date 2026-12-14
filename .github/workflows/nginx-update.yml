@@ -16,13 +16,16 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
+          persist-credentials: false
       - name: Check nginx.org stable packages
         run: python3 scripts/update_nginx_stable.py
       - name: Commit and push when the pin moved
         id: commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if git diff --quiet -- Dockerfile Dockerfile.gpu; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -31,8 +34,12 @@ jobs:
           VERSION=$(awk -F= '/^ARG NGINX_VERSION=/{print $2; exit}' Dockerfile)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Checkout runs with persist-credentials: false, so authenticate only
+          # this push step, via the environment rather than a stored remote URL.
+          git config --local credential.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
           git add Dockerfile Dockerfile.gpu
           git commit -m "chore: update pinned nginx stable to ${VERSION}"
           git pull --rebase origin main
           git push origin main
+          git config --local --unset credential.helper
           echo "changed=true" >> "$GITHUB_OUTPUT"

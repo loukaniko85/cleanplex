@@ -275,7 +275,7 @@ This fork is built to be safe to run next to Plex on a home network. It does not
 
 The strongest controls are network isolation and, if you expose the UI, Basic auth. This is not a WAF or a TLS terminator: put the admin UI behind HTTPS. Scanning is local; this build does not sync to the community service.
 
-**The UI and API have no login by default.** Anyone who can reach 7979 can change settings, scan, import and delete. For remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) and put it behind HTTPS. Cross-origin API calls are refused unless listed in `CLEANPLEX_CORS_ORIGINS`.
+**The UI and API have no login by default.** Anyone who can reach 7979 can change settings, scan, import and delete. For remote access, set `CLEANPLEX_AUTH_PASSWORD` (and optionally `CLEANPLEX_AUTH_USER`, default `admin`) and put it behind HTTPS. Startup logs a warning while no password is set; set `CLEANPLEX_REQUIRE_AUTH=1` to refuse to start without one. Cross-origin API calls are refused unless listed in `CLEANPLEX_CORS_ORIGINS`.
 
 **Only publish Plex's 32400.** The front door proxies Plex paths only; it does not expose the admin API. Block 7979, 7981 and 32480–32482 from the internet. Keep a default-deny inbound policy and use CrowdSec/bouncers for repeat offenders.
 
@@ -377,6 +377,7 @@ Environment variables for Docker and service installs:
 | `CLEANPLEX_PORT` / `CLEANPLEX_HOST` | `7979` / `0.0.0.0` | Web UI bind |
 | `CLEANPLEX_AUTH_USER` / `CLEANPLEX_AUTH_PASSWORD` | `admin` / none | Optional HTTP Basic auth for UI, API and MCP |
 | `CLEANPLEX_AUTH_PASSWORD_FILE` | none | Read the Basic auth password from a file instead (Docker secret) |
+| `CLEANPLEX_REQUIRE_AUTH` | `0` | `1` refuses to start unless an auth password above is configured |
 | `CLEANPLEX_PLEX_DATA` | per OS | Folder containing Plex's config (e.g. `/plex-config`) |
 | `CLEANPLEX_PLEX_UPSTREAM` | `127.0.0.1:32400` | Where the front door reaches Plex |
 | `CLEANPLEX_PLEX_URL` / `CLEANPLEX_PLEX_TOKEN` | from Plex | Docker: set Plex access without the UI |

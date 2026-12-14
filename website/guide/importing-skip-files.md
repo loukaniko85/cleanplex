@@ -1,6 +1,6 @@
 # Importing Skip Files
 
-Hayaa for Plex reads skip files produced by other tools. **A title with an imported file is never ML-scanned**, so this is by far the cheapest way to fill your library.
+Cleanplex reads skip files produced by other tools. **A title with an imported file is never ML-scanned**, so this is by far the cheapest way to fill your library.
 
 ## Supported formats
 
@@ -20,6 +20,6 @@ Two ways in:
 
 ## Runtime check and export policy
 
-Imported timings are authored against a specific cut of a film. Hayaa for Plex checks them against the title's runtime and warns when they do not line up, since an extended edition will throw every timestamp out.
+Imported timings are authored against a specific cut of a film. Cleanplex checks them against the title's runtime and warns when they do not line up, since an extended edition will throw every timestamp out.
 
-Hayaa for Plex imports skip files but **never exports segments**, so its detections and synced segments cannot be redistributed as cutting lists. Imported segments are also never sent to [Hayaa community sync](../hayaa-sync.md).
+Cleanplex imports skip files but **never exports segments**, so its detections and synced segments cannot be redistributed as cutting lists. Imported segments are also never sent to [Hayaa community sync](../hayaa-sync.md).

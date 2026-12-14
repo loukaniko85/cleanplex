@@ -350,6 +350,20 @@ def _poster_disk_path(image_path: str) -> Path:
     return _POSTERS_DIR / key
 
 
+# Only artwork paths may be proxied: the fetch appends the Plex token, so an
+# arbitrary path would let a caller reach any authenticated Plex endpoint.
+_IMAGE_PATH_PREFIXES = ("/library/metadata/", "/photo/:/transcode", "/:/transcode")
+
+
+def _is_allowed_image_path(path: str) -> bool:
+    if not path or path.startswith(("http://", "https://", "//")):
+        return False
+    base = path.split("?", 1)[0]
+    if "\\" in base or "%2e" in base.lower() or ".." in base.split("/"):
+        return False
+    return base.startswith(_IMAGE_PATH_PREFIXES)
+
+
 @router.get("/plex-image")
 async def get_plex_image(path: str):
     """Proxy Plex images through Cleanplex so artwork loads from remote clients.
@@ -361,6 +375,8 @@ async def get_plex_image(path: str):
     """
     if not path:
         raise HTTPException(status_code=400, detail="Missing image path")
+    if not _is_allowed_image_path(path):
+        raise HTTPException(status_code=400, detail="Unsupported image path")
 
     now = time.monotonic()
 

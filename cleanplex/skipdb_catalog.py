@@ -8,6 +8,7 @@ segments, never Hayaa observations.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import datetime, timezone
 
@@ -69,11 +70,16 @@ async def refresh(client: httpx.AsyncClient | None = None) -> dict:
     client = client or httpx.AsyncClient(timeout=60.0, follow_redirects=True)
     started = datetime.now(timezone.utc).isoformat()
     try:
-        response = await client.get(DUMP_URL)
-        response.raise_for_status()
-        if len(response.content) > MAX_DUMP_BYTES:
-            raise ValueError("SkipDB dump is unexpectedly large")
-        rows = parse_dump(response.json())
+        # Stream the dump in with a running cap so a huge/hostile body is
+        # rejected as it arrives instead of after being buffered whole.
+        body = bytearray()
+        async with client.stream("GET", DUMP_URL) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_DUMP_BYTES:
+                    raise ValueError("SkipDB dump is unexpectedly large")
+        rows = parse_dump(json.loads(bytes(body)))
         last_sync = await db.get_skipdb_state("last_sync", "")
         changed = 0
         for row in rows:

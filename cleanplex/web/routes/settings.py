@@ -234,5 +234,5 @@ async def validate_model_path(payload: ValidateModelPathPayload):
         logger.warning("NudeNet auto-download validation failed: %s", exc)
         return {
             "ok": False,
-            "message": f"Model could not be prepared: {exc}",
+            "message": "Model could not be prepared. Check the server logs for details.",
         }

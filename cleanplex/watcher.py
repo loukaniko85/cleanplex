@@ -162,6 +162,10 @@ async def _remember_client_control(session) -> None:
         return
     if not (session.is_controllable and session.client_local) and _recorded_control.get(session.client_identifier) is not False:
         await db.record_client_control(session.client_identifier, False)
+        # The DB is the source of truth; this map only dedupes writes, so
+        # clearing at the cap costs one redundant DB write per client.
+        if len(_recorded_control) >= 512:
+            _recorded_control.clear()
         _recorded_control[session.client_identifier] = False
 
 

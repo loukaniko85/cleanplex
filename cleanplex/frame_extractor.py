@@ -222,10 +222,12 @@ async def extract_frame(file_path: str, offset_ms: int) -> bytes | None:
         return stdout
     except asyncio.TimeoutError:
         logger.warning("ffmpeg timed out at offset %dms for %s", offset_ms, file_path)
-        proc.kill()
+        await reap_process(proc)
         return None
     except Exception as exc:
         logger.warning("Frame extraction error: %s", exc)
+        if proc.returncode is None:
+            await reap_process(proc)
         return None
 
 
@@ -478,8 +480,10 @@ def locate_in_parts(parts: list[str], durations_ms: list[int], start_ms: int, en
 
 
 # Part durations by (path, size, mtime): previews of one title would otherwise
-# re-probe every part each time. Bounded by the number of multi-part files in use.
+# re-probe every part each time. Capped: a replaced file leaves its old
+# (size, mtime) key behind, so without a bound this grows for the process life.
 _part_duration_cache: dict[tuple[str, int, int], int] = {}
+_PART_DURATION_CACHE_MAX = 4096
 
 
 async def _part_duration_ms(path: str) -> int | None:
@@ -492,6 +496,8 @@ async def _part_duration_ms(path: str) -> int | None:
         duration = await get_duration_ms(path)
         if not duration:
             return None
+        if len(_part_duration_cache) >= _PART_DURATION_CACHE_MAX:
+            _part_duration_cache.clear()
         _part_duration_cache[key] = duration
     return _part_duration_cache[key]
 
@@ -525,7 +531,12 @@ async def _has_video_stream(path: Path) -> bool:
         "-of", "csv=p=0", str(path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
     )
-    stdout, _ = await proc.communicate()
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+    except Exception:
+        if proc.returncode is None:
+            await reap_process(proc)
+        return False
     return b"video" in stdout
 
 
@@ -542,6 +553,7 @@ async def get_duration_ms(file_path: str) -> int | None:
         "-of", "default=noprint_wrappers=1:nokey=1",
         file_path,
     ]
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -551,8 +563,14 @@ async def get_duration_ms(file_path: str) -> int | None:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
         duration_s = float(stdout.strip())
         return int(duration_s * 1000)
+    except asyncio.TimeoutError:
+        # wait_for cancels communicate() but leaves ffprobe running; reap it so
+        # a hung probe does not outlive the scan (or accumulate per title).
+        if proc is not None:
+            await reap_process(proc)
     except Exception:
-        pass
+        if proc is not None and proc.returncode is None:
+            await reap_process(proc)
     # Some muxers (WEB-DL MKVs) write no duration in the header (#225); the last video
     # packet's timestamp gives it. This may read the whole file, hence the long timeout.
     cmd = [
@@ -572,4 +590,6 @@ async def get_duration_ms(file_path: str) -> int | None:
         await reap_process(proc)
         return None
     except Exception:
+        if proc is not None and proc.returncode is None:
+            await reap_process(proc)
         return None

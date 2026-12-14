@@ -1,10 +1,10 @@
-site_name: Hayaa for Plex
-site_url: https://nazmolla.github.io/Cleanplex/
+site_name: Cleanplex
+site_url: https://loukaniko85.github.io/Cleanplex/
 site_description: >-
   An independent, self-hosted Plex companion that scans your library and skips
   or mutes nudity and profanity for the accounts you choose.
-repo_url: https://github.com/nazmolla/Cleanplex
-repo_name: nazmolla/Cleanplex
+repo_url: https://github.com/loukaniko85/Cleanplex
+repo_name: loukaniko85/Cleanplex
 edit_uri: edit/main/website/
 docs_dir: website
 exclude_docs: |
@@ -12,7 +12,7 @@ exclude_docs: |
   requirements.txt
 
 copyright: >-
-  Hayaa for Plex (formerly Cleanplex) — GNU GPL v3.0.
+  Cleanplex — GNU GPL v3.0.
   An independent project that works with Plex, not made or endorsed by Plex.
 
 theme:

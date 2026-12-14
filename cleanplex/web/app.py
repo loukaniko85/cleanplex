@@ -100,6 +100,18 @@ def create_app() -> FastAPI:
                 auth_password = Path(password_file).read_text(encoding="utf-8").strip()
             except OSError as exc:
                 logger.warning("Could not read CLEANPLEX_AUTH_PASSWORD_FILE: %s", exc)
+    require_auth = os.environ.get("CLEANPLEX_REQUIRE_AUTH", "").strip().lower() in {"1", "true", "yes", "on"}
+    if require_auth and not auth_password:
+        raise RuntimeError(
+            "CLEANPLEX_REQUIRE_AUTH=1 but no CLEANPLEX_AUTH_PASSWORD or "
+            "CLEANPLEX_AUTH_PASSWORD_FILE is configured; refusing to start unauthenticated"
+        )
+    if not auth_password:
+        logger.warning(
+            "No CLEANPLEX_AUTH_PASSWORD configured — the web UI and API are UNAUTHENTICATED. "
+            "Set CLEANPLEX_AUTH_PASSWORD before exposing this beyond loopback or a trusted LAN, "
+            "or set CLEANPLEX_REQUIRE_AUTH=1 to require one."
+        )
     if auth_password:
         expected_user = auth_user or "admin"
 

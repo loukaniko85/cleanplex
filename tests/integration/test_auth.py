@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 
 import httpx
+import pytest
 
 from cleanplex.web.app import create_app
 
@@ -48,4 +49,38 @@ async def test_auth_password_can_come_from_a_file(monkeypatch, setup_db, tmp_pat
         denied = await client.get("/api/settings")
         assert denied.status_code == 401
         ok = await client.get("/api/settings", headers=_basic("admin", "file-secret"))
+        assert ok.status_code == 200
+
+
+def _clear_auth_env(monkeypatch):
+    monkeypatch.delenv("CLEANPLEX_AUTH_USER", raising=False)
+    monkeypatch.delenv("CLEANPLEX_AUTH_PASSWORD", raising=False)
+    monkeypatch.delenv("CLEANPLEX_AUTH_PASSWORD_FILE", raising=False)
+    monkeypatch.delenv("CLEANPLEX_REQUIRE_AUTH", raising=False)
+
+
+async def test_no_auth_configured_logs_a_warning(monkeypatch, caplog):
+    _clear_auth_env(monkeypatch)
+    with caplog.at_level("WARNING", logger="cleanplex.web.app"):
+        create_app()
+    assert "UNAUTHENTICATED" in caplog.text
+
+
+def test_require_auth_without_password_fails_startup(monkeypatch):
+    _clear_auth_env(monkeypatch)
+    monkeypatch.setenv("CLEANPLEX_REQUIRE_AUTH", "1")
+    with pytest.raises(RuntimeError, match="CLEANPLEX_REQUIRE_AUTH"):
+        create_app()
+
+
+async def test_require_auth_with_password_starts_and_enforces(monkeypatch, setup_db):
+    _clear_auth_env(monkeypatch)
+    monkeypatch.setenv("CLEANPLEX_REQUIRE_AUTH", "1")
+    monkeypatch.setenv("CLEANPLEX_AUTH_PASSWORD", "s3cret")
+    app = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get("/api/settings")).status_code == 401
+        ok = await client.get("/api/settings", headers=_basic("admin", "s3cret"))
         assert ok.status_code == 200

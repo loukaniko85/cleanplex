@@ -24,11 +24,6 @@ interface HistoryResponse {
 
 const PAGE_SIZE = 25
 
-// created_at is SQLite's naive UTC timestamp; mark it as UTC so it renders local.
-function formatTime(createdAt: string): string {
-  return parseDbTimestamp(createdAt).toLocaleString()
-}
-
 // Date inputs are local calendar days. Send local midnight as an ISO instant so the
 // server's UTC comparison lines up with the day the viewer picked; the end bound is
 // the following midnight because the API treats it as exclusive.

@@ -624,6 +624,10 @@ def _classify_frame(
         # repeats on every frame would otherwise look like a title with no nudity.
         message = str(exc)
         if message not in _logged_classify_errors:
+            # Distinct messages can embed per-file detail; cap the dedupe set
+            # (clearing only means the next occurrence logs once more).
+            if len(_logged_classify_errors) >= 512:
+                _logged_classify_errors.clear()
             _logged_classify_errors.add(message)
             logger.warning("NudeNet classification failed: %s", message)
         else:

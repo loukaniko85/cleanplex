@@ -14,7 +14,7 @@
 set -euo pipefail
 
 RUN_USER="${1:-server}"
-HOST="${HAYAA_HOST:-0.0.0.0}"
+HOST="${CLEANPLEX_HOST:-${HAYAA_HOST:-0.0.0.0}}"
 LABEL="com.homeserv.cleanplex"
 INSTALL_DIR="/opt/cleanplex"
 PLIST="/Library/LaunchDaemons/${LABEL}.plist"
@@ -64,11 +64,47 @@ export UV_PYTHON_INSTALL_DIR="$1/.uv/python"
 export UV_CACHE_DIR="$1/.uv/cache"
 export UV_NO_MODIFY_PATH=1
 UV="${UV_INSTALL_DIR}/uv"
+
+install_uv() {
+  uv_version="0.13.15"
+  installer_url="https://github.com/astral-sh/uv/releases/download/${uv_version}/uv-installer.sh"
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/uv-install.XXXXXX")"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  installer="${tmp_dir}/uv-installer.sh"
+  if curl -fsI "$installer_url" >/dev/null 2>&1; then
+    curl -fsSL "$installer_url" -o "$installer"
+    # Verify only when the release publishes a sibling checksum file.
+    if curl -fsI "${installer_url}.sha256" >/dev/null 2>&1; then
+      curl -fsSL "${installer_url}.sha256" -o "${installer}.sha256"
+      expected="$(awk '{print $1}' "${installer}.sha256")"
+      if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$installer" | awk '{print $1}')"
+      elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$installer" | awk '{print $1}')"
+      else
+        printf 'ERROR: sha256sum or shasum is required to verify the uv installer.\n' >&2
+        exit 1
+      fi
+      if [ "$expected" != "$actual" ]; then
+        printf 'ERROR: uv installer checksum mismatch (expected %s, got %s).\n' "$expected" "$actual" >&2
+        exit 1
+      fi
+    fi
+    sh "$installer"
+  else
+    # Pinned installer absent for this release: fall back to the upstream script.
+    installer="${tmp_dir}/uv-install.sh"
+    curl -fsSL https://astral.sh/uv/install.sh -o "$installer"
+    sh "$installer"
+  fi
+}
+
 if [ ! -x "$UV" ]; then
-  curl -LsSf https://astral.sh/uv/install.sh | sh
+  install_uv
 fi
 [ -x .venv/bin/python ] || "$UV" venv --python 3.12 .venv
-"$UV" pip install --python .venv/bin/python --reinstall-package cleanplex .
+"$UV" pip install --python .venv/bin/python --require-hashes -r requirements.lock
+"$UV" pip install --python .venv/bin/python --no-deps .
 SETUP
 ok "Python environment ready ($("${INSTALL_DIR}/.venv/bin/python" --version))"
 

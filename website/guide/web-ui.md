@@ -65,5 +65,5 @@ Tabs (linkable with `?tab=`), and sections that can be minimised (remembered per
 - **NudeNet Detection** — Model (`320n` / `640m`), confidence threshold, scan frame interval, detector labels, per-label thresholds
 - **SigLIP Fallback** — Enable it, threshold, per-label thresholds, consecutive frames, end-credits handling, the false-positive verifier
 - **Segments** — Merge gap, refinement step (with how many older segments still wait for refinement), minimum hits
-- **Hayaa** — Share segments with other servers through [Hayaa community sync](../hayaa-sync.md)
+- **Community Sync** — Share segments with other servers through [Hayaa community sync](../hayaa-sync.md)
 - Profanity wordlist and log level are stored as settings (`profanity_wordlist`, `log_level`)

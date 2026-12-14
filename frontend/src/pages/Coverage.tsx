@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { useT } from '../i18n'
 import { CheckCircle2, RefreshCw, Search, ShieldQuestion } from 'lucide-react'
 
 interface Counts {
@@ -39,6 +40,7 @@ interface ResolveResult {
 const STATES = ['', 'local', 'imported', 'available', 'missing']
 
 export default function Coverage() {
+  const { t } = useT()
   const [counts, setCounts] = useState<Counts | null>(null)
   const [titles, setTitles] = useState<TitleCoverage[]>([])
   const [state, setState] = useState('')
@@ -54,18 +56,18 @@ export default function Coverage() {
     const params = new URLSearchParams({ limit: '100' })
     if (state) params.set('state', state)
     if (query.trim()) params.set('q', query.trim())
-    const [c, t, w] = await Promise.all([
+    const [c, res, w] = await Promise.all([
       api.get<Counts>('/api/coverage/counts'),
       api.get<{ titles: TitleCoverage[] }>(`/api/coverage/titles?${params}`),
       api.get<WatchStatus>('/api/import/watch/status'),
     ])
     setCounts(c)
-    setTitles(t.titles)
+    setTitles(res.titles)
     setWatch(w)
-    setSelected(prev => new Set([...prev].filter(guid => t.titles.some(row => row.plex_guid === guid))))
+    setSelected(prev => new Set([...prev].filter(guid => res.titles.some(row => row.plex_guid === guid))))
   }
 
-  useEffect(() => { load().catch(() => setMessage('Could not load coverage.')) }, [state])
+  useEffect(() => { load().catch(() => setMessage(t('cov_err_load'))) }, [state])
   useEffect(() => { if (watch?.directory) setWatchDir(watch.directory) }, [watch?.directory])
 
   const saveWatch = async () => {
@@ -74,9 +76,9 @@ export default function Coverage() {
     try {
       await api.put('/api/settings', { import_watch_dir: watchDir.trim() })
       await load()
-      setMessage('Watched import folder saved.')
+      setMessage(t('cov_watch_saved'))
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not save the watched folder.')
+      setMessage(e instanceof Error ? e.message : t('cov_watch_save_error'))
     } finally {
       setWatchBusy(false)
     }
@@ -87,11 +89,11 @@ export default function Coverage() {
     setMessage('')
     try {
       const r = await api.post<{ scanned: number; imported: number; errors: string[] }>('/api/import/watch/scan')
-      setMessage(`Watched import: ${r.imported} segment(s) from ${r.scanned} file(s).` +
+      setMessage(t('cov_watch_scan_done', { imported: r.imported, scanned: r.scanned }) +
         (r.errors?.length ? ` ${r.errors.join(' · ')}` : ''))
       await load()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not scan the watched folder.')
+      setMessage(e instanceof Error ? e.message : t('cov_watch_scan_error'))
     } finally {
       setWatchBusy(false)
     }
@@ -108,7 +110,7 @@ export default function Coverage() {
     setBusy(true)
     try {
       await api.post('/api/scan/priority', { plex_guids: [...selected].slice(0, 500), priority: true })
-      setMessage(`Prioritised ${selected.size} title(s).`)
+      setMessage(t('cov_prioritised', { count: selected.size }))
       setSelected(new Set())
     } finally {
       setBusy(false)
@@ -125,31 +127,31 @@ export default function Coverage() {
         sources: ['videoskip', 'skipdb', 'scan'],
       })
       const imported = r.results.reduce((sum, row) => sum + row.imported, 0)
-      setMessage(`Resolved ${r.results.length} title(s); ${imported} segment(s) imported.`)
+      setMessage(t('cov_resolved', { count: r.results.length, imported }))
       setSelected(new Set())
       await load()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Resolve failed.')
+      setMessage(e instanceof Error ? e.message : t('cov_resolve_failed'))
     } finally {
       setBusy(false)
     }
   }
 
   const cards = [
-    ['Local scan', counts?.local ?? 0, 'text-green-400'],
-    ['Imported', counts?.imported ?? 0, 'text-blue-400'],
-    ['Available', counts?.available ?? 0, 'text-amber-300'],
-    ['Missing', counts?.missing ?? 0, 'text-red-300'],
+    [t('cov_card_local'), counts?.local ?? 0, 'text-green-400'],
+    [t('cov_card_imported'), counts?.imported ?? 0, 'text-blue-400'],
+    [t('cov_card_available'), counts?.available ?? 0, 'text-amber-300'],
+    [t('cov_card_missing'), counts?.missing ?? 0, 'text-red-300'],
   ] as const
 
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-[11px] uppercase tracking-[0.22em] text-hayaa-gold/80">Coverage</p>
+        <p className="text-[11px] uppercase tracking-[0.22em] text-hayaa-gold/80">{t('cov_eyebrow')}</p>
         <h1 className="mt-1 flex items-center gap-2 text-3xl font-semibold tracking-tight text-white">
-          <ShieldQuestion size={26} className="text-hayaa-gold" /> Coverage command center
+          <ShieldQuestion size={26} className="text-hayaa-gold" /> {t('cov_title')}
         </h1>
-        <p className="mt-1 text-sm text-muted">See where each title has segments and resolve the gaps.</p>
+        <p className="mt-1 text-sm text-muted">{t('cov_subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -164,40 +166,40 @@ export default function Coverage() {
       <div className="flex flex-wrap items-center gap-2">
         <select value={state} onChange={e => setState(e.target.value)}
           className="rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2 text-sm text-gray-200">
-          {STATES.map(s => <option key={s || 'all'} value={s}>{s || 'All states'}</option>)}
+          {STATES.map(s => <option key={s || 'all'} value={s}>{s || t('cov_all_states')}</option>)}
         </select>
         <div className="flex items-center gap-2 rounded-lg border border-hayaa-border bg-hayaa-card px-3 py-2">
           <Search size={14} className="text-muted" />
           <input value={query} onChange={e => setQuery(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') load() }}
-            placeholder="Search titles" className="w-48 bg-transparent text-sm text-gray-200 outline-none" />
+            placeholder={t('cov_search_placeholder')} className="w-48 bg-transparent text-sm text-gray-200 outline-none" />
         </div>
-        <button onClick={load} className="btn-outline">Refresh</button>
-        <button onClick={prioritise} disabled={busy || !selected.size} className="btn-outline">Prioritise selected</button>
+        <button onClick={load} className="btn-outline">{t('common_refresh')}</button>
+        <button onClick={prioritise} disabled={busy || !selected.size} className="btn-outline">{t('cov_prioritise')}</button>
         <button onClick={resolve} disabled={busy || !selected.size} className="btn-primary">
           {busy ? <RefreshCw size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
-          Resolve selected ({selected.size})
+          {t('cov_resolve', { count: selected.size })}
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-hayaa-border bg-hayaa-card/60 px-3 py-2.5">
-        <label className="text-xs text-muted">Watched import folder</label>
+        <label className="text-xs text-muted">{t('cov_watch_title')}</label>
         <input
           value={watchDir}
           onChange={e => setWatchDir(e.target.value)}
           placeholder="/data/import"
-          className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-1.5 text-sm text-gray-100 placeholder-faint"
+          className="min-w-0 flex-1 rounded-lg border border-hayaa-border bg-hayaa-darker px-3 py-1.5 text-sm text-gray-100 placeholder-muted"
         />
-        <button onClick={saveWatch} disabled={watchBusy} className="btn-outline text-xs">Save</button>
+        <button onClick={saveWatch} disabled={watchBusy} className="btn-outline text-xs">{t('common_save')}</button>
         <button onClick={scanWatch} disabled={watchBusy || !watchDir.trim()} className="btn-outline text-xs">
-          {watchBusy ? 'Scanning…' : 'Scan now'}
+          {watchBusy ? t('cov_scanning') : t('cov_scan_now')}
         </button>
         <span className="text-xs text-muted">
-          {watch?.counts.done ?? 0} imported · {watch?.counts.error ?? 0} errors
+          {t('cov_watch_counts', { imported: watch?.counts.done ?? 0, errors: watch?.counts.error ?? 0 })}
         </span>
       </div>
-      <p className="-mt-2 text-[11px] text-faint">
-        Folder must be inside the container's data directory, e.g. <code>/data/import</code>.
+      <p className="-mt-2 text-[11px] text-muted">
+        {t('cov_watch_hint_before')}<code>/data/import</code>{t('cov_watch_hint_after')}
       </p>
 
       {message && <p className="text-sm text-muted">{message}</p>}
@@ -207,11 +209,11 @@ export default function Coverage() {
           <thead className="bg-hayaa-dark text-xs uppercase tracking-wide text-muted">
             <tr>
               <th className="w-10 px-3 py-2" />
-              <th className="px-3 py-2 text-start">Title</th>
-              <th className="px-3 py-2 text-start">State</th>
-              <th className="px-3 py-2 text-start">Local</th>
-              <th className="px-3 py-2 text-start">VideoSkip</th>
-              <th className="px-3 py-2 text-start">SkipDB</th>
+              <th className="px-3 py-2 text-start">{t('cov_col_title')}</th>
+              <th className="px-3 py-2 text-start">{t('cov_col_state')}</th>
+              <th className="px-3 py-2 text-start">{t('cov_col_local')}</th>
+              <th className="px-3 py-2 text-start">{t('cov_col_videoskip')}</th>
+              <th className="px-3 py-2 text-start">{t('cov_col_skipdb')}</th>
             </tr>
           </thead>
           <tbody>
@@ -232,7 +234,7 @@ export default function Coverage() {
               </tr>
             ))}
             {!titles.length && (
-              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">No titles match.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">{t('cov_no_titles')}</td></tr>
             )}
           </tbody>
         </table>

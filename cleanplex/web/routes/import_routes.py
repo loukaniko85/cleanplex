@@ -107,9 +107,14 @@ async def import_skip_file(
     version_id: int | None = Form(None),
 ):
     """Import a .skp, .edl, .mcf or .txt skip file for one title (or one version)."""
-    raw = await file.read()
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=422, detail="Skip file is too large to be one.")
+    # Read in chunks and stop at the cap: file.read() would load the whole
+    # upload into memory before the size check below could reject it.
+    raw = bytearray()
+    while chunk := await file.read(1024 * 1024):
+        raw.extend(chunk)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=422, detail="Skip file is too large to be one.")
+    raw = bytes(raw)
 
     suffix = Path(file.filename or "").suffix.lower()
     module = importers.PARSERS.get(suffix)

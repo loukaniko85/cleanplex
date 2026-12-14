@@ -1,15 +1,15 @@
 #!/bin/sh
-# One-line installer / updater / uninstaller for Hayaa for Plex (formerly Cleanplex).
+# One-line installer / updater / uninstaller for Cleanplex.
 # Usage:
-#   curl -fsSL https://nazmolla.github.io/Cleanplex/install.sh | sh
-#   curl -fsSL https://nazmolla.github.io/Cleanplex/install.sh | sh -s -- --allow-network
-#   curl -fsSL https://nazmolla.github.io/Cleanplex/install.sh | sh -s -- --uninstall
+#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh
+#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --allow-network
+#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --uninstall
 
 set -eu
 
-DEFAULT_BUNDLE_URL="https://github.com/nazmolla/Cleanplex/releases/latest/download/hayaa-for-plex.tar.gz"
-INSTALL_DOCS_URL="https://nazmolla.github.io/Cleanplex/getting-started/installation/"
-DOCKER_DOCS_URL="https://nazmolla.github.io/Cleanplex/getting-started/installation/#install-with-docker-recommended"
+DEFAULT_BUNDLE_URL="https://github.com/loukaniko85/Cleanplex/releases/latest/download/cleanplex.tar.gz"
+INSTALL_DOCS_URL="https://loukaniko85.github.io/Cleanplex/getting-started/installation/"
+DOCKER_DOCS_URL="https://loukaniko85.github.io/Cleanplex/getting-started/installation/#install-with-docker-recommended"
 INSTALL_DIR="/opt/cleanplex"
 MAC_LABEL="com.homeserv.cleanplex"
 MAC_PLIST="/Library/LaunchDaemons/${MAC_LABEL}.plist"
@@ -40,7 +40,7 @@ die()  { printf '%s✗%s   %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
 UNINSTALL=0
 ALLOW_NETWORK=0
 FRONTDOOR_CHOICE=""
-case "${HAYAA_FRONTDOOR:-}" in
+case "${CLEANPLEX_FRONTDOOR:-${HAYAA_FRONTDOOR:-}}" in
   1|true|yes) FRONTDOOR_CHOICE="yes" ;;
   0|false|no) FRONTDOOR_CHOICE="no" ;;
 esac
@@ -120,7 +120,7 @@ user_home() {
 
 # ── Uninstall ─────────────────────────────────────────────────────────────────
 if [ "$UNINSTALL" -eq 1 ]; then
-  info "Uninstalling Hayaa for Plex..."
+  info "Uninstalling Cleanplex..."
   DATA_HOME=""
   if [ "$OS" = "Darwin" ]; then
     if [ -f "$MAC_PLIST" ]; then
@@ -144,7 +144,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
   if [ -z "$DATA_HOME" ]; then
     DATA_HOME="$(user_home "$(invoking_user)")"
   fi
-  ok "Hayaa for Plex has been removed."
+  ok "Cleanplex has been removed."
   if [ -n "$DATA_HOME" ]; then
     info "Your settings and scanned library were kept in: ${DATA_HOME}/.cleanplex"
   else
@@ -205,22 +205,22 @@ else
 
   if [ -n "$DOCKER_PLEX" ]; then
     info "Plex appears to be running in Docker on this machine."
-    echo "  The Docker setup of Hayaa for Plex is the right choice here:"
+    echo "  The Docker setup of Cleanplex is the right choice here:"
     echo "  ${DOCKER_DOCS_URL}"
     exit 0
   fi
 
-  printf '%s✗%s   Plex Media Server was not found on this computer. Install Hayaa for Plex on the computer that runs Plex.\n' "$C_RED" "$C_RESET" >&2
+  printf '%s✗%s   Plex Media Server was not found on this computer. Install Cleanplex on the computer that runs Plex.\n' "$C_RED" "$C_RESET" >&2
   printf "    See all install options: %s\n" "$INSTALL_DOCS_URL" >&2
   exit 1
 fi
 
 # ── Network binding choice ────────────────────────────────────────────────────
 if [ "$ALLOW_NETWORK" -eq 1 ]; then
-  HAYAA_HOST_VAL="0.0.0.0"
-  warn "Network access enabled: anyone on your network can open and change Hayaa for Plex because it has no login."
+  CLEANPLEX_HOST_VAL="0.0.0.0"
+  warn "Network access enabled: anyone on your network can open and change Cleanplex because it has no login."
 else
-  HAYAA_HOST_VAL="127.0.0.1"
+  CLEANPLEX_HOST_VAL="127.0.0.1"
 fi
 
 # ── Helper: locate / install Homebrew formula on macOS ────────────────────────
@@ -284,22 +284,64 @@ if ! has_ffmpeg; then
 fi
 
 # ── Download & extract bundle ─────────────────────────────────────────────────
-BUNDLE_URL="${HAYAA_BUNDLE_URL:-$DEFAULT_BUNDLE_URL}"
+BUNDLE_URL="${CLEANPLEX_BUNDLE_URL:-${HAYAA_BUNDLE_URL:-$DEFAULT_BUNDLE_URL}}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
-TAR_FILE="${TMP_DIR}/hayaa-for-plex.tar.gz"
+TAR_FILE="${TMP_DIR}/cleanplex.tar.gz"
 EXTRACT_DIR="${TMP_DIR}/bundle"
 mkdir -p "$EXTRACT_DIR"
 
-info "Downloading Hayaa for Plex..."
+info "Downloading Cleanplex..."
+BUNDLE_IS_LOCAL=0
 if [ -f "$BUNDLE_URL" ]; then
   cp "$BUNDLE_URL" "$TAR_FILE"
+  BUNDLE_IS_LOCAL=1
 elif command -v curl >/dev/null 2>&1; then
   curl -fsSL "$BUNDLE_URL" -o "$TAR_FILE"
 elif command -v wget >/dev/null 2>&1; then
   wget -qO "$TAR_FILE" "$BUNDLE_URL"
 else
   die "Neither curl nor wget is installed. Please install curl and try again."
+fi
+
+# Local file bundles are trusted (path given by the user); remote bundles must
+# match the .sha256 published next to them by the release workflow.
+if [ "$BUNDLE_IS_LOCAL" -eq 0 ]; then
+  info "Verifying bundle checksum..."
+  CHECKSUM_FILE="${TMP_DIR}/cleanplex.tar.gz.sha256"
+  CHECKSUM_OK=1
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "${BUNDLE_URL}.sha256" -o "$CHECKSUM_FILE" || CHECKSUM_OK=0
+  else
+    wget -qO "$CHECKSUM_FILE" "${BUNDLE_URL}.sha256" || CHECKSUM_OK=0
+  fi
+
+  if [ "$CHECKSUM_OK" -eq 0 ]; then
+    if [ "${CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE:-0}" = "1" ]; then
+      warn "Could not download the checksum; continuing because CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE=1."
+    else
+      die "Could not download ${BUNDLE_URL}.sha256. Re-run with CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE=1 to install without verification."
+    fi
+  else
+    EXPECTED_SHA="$(awk '{print $1; exit}' "$CHECKSUM_FILE")"
+    ACTUAL_SHA=""
+    if command -v sha256sum >/dev/null 2>&1; then
+      ACTUAL_SHA="$(sha256sum "$TAR_FILE" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+      ACTUAL_SHA="$(shasum -a 256 "$TAR_FILE" | awk '{print $1}')"
+    else
+      EXPECTED_SHA=""
+    fi
+    if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+      if [ "${CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE:-0}" = "1" ]; then
+        warn "Bundle checksum could not be verified; continuing because CLEANPLEX_ALLOW_UNVERIFIED_BUNDLE=1."
+      else
+        die "Bundle checksum mismatch or verification unavailable (expected ${EXPECTED_SHA:-none}, got ${ACTUAL_SHA:-none}). Refusing to install."
+      fi
+    else
+      ok "Bundle checksum verified."
+    fi
+  fi
 fi
 
 tar -xzf "$TAR_FILE" -C "$EXTRACT_DIR"
@@ -312,15 +354,15 @@ if [ ! -f "${BUNDLE_DIR}/pyproject.toml" ]; then
 fi
 
 # ── Install & start service ───────────────────────────────────────────────────
-info "Installing Hayaa for Plex service (this takes a minute on first install)..."
+info "Installing Cleanplex service (this takes a minute on first install)..."
 if [ "$OS" = "Darwin" ]; then
-  run_root env HAYAA_HOST="$HAYAA_HOST_VAL" bash "${BUNDLE_DIR}/scripts/install-macos-service.sh" "$PLEX_USER"
+  run_root env CLEANPLEX_HOST="$CLEANPLEX_HOST_VAL" bash "${BUNDLE_DIR}/scripts/install-macos-service.sh" "$PLEX_USER"
 else
-  run_root env HAYAA_HOST="$HAYAA_HOST_VAL" bash "${BUNDLE_DIR}/scripts/install-linux-service.sh" "$PLEX_USER"
+  run_root env CLEANPLEX_HOST="$CLEANPLEX_HOST_VAL" bash "${BUNDLE_DIR}/scripts/install-linux-service.sh" "$PLEX_USER"
 fi
 
 # ── Wait for Web UI ───────────────────────────────────────────────────────────
-info "Waiting for Hayaa for Plex to start..."
+info "Waiting for Cleanplex to start..."
 READY=0
 i=0
 while [ "$i" -lt 60 ]; do
@@ -345,7 +387,7 @@ echo "  The front door opens nothing new to the internet: clients keep using Ple
 if [ -z "$FRONTDOOR_CHOICE" ]; then
   ANS=""
   if [ -r /dev/tty ]; then
-    printf "  Also filter Plex on every device (TVs, phones, web)? This routes Plex's port 32400 through Hayaa's front door. [Y/n] "
+    printf "  Also filter Plex on every device (TVs, phones, web)? This routes Plex's port 32400 through Cleanplex's front door. [Y/n] "
     IFS= read -r ANS </dev/tty || ANS=""
   fi
   # Yes unless the user says no: without the front door only some Plex apps can be filtered.
@@ -356,7 +398,7 @@ if [ -z "$FRONTDOOR_CHOICE" ]; then
 fi
 
 if [ "$FRONTDOOR_CHOICE" = "yes" ]; then
-  info "Setting up Hayaa's front door..."
+  info "Setting up Cleanplex's front door..."
   NGINX_OK=0
   if [ "$OS" = "Darwin" ]; then
     if command -v nginx >/dev/null 2>&1 || [ -x /opt/homebrew/bin/nginx ] || [ -x /usr/local/bin/nginx ]; then
@@ -388,7 +430,7 @@ if [ "$FRONTDOOR_CHOICE" = "yes" ]; then
 
   if [ "$NGINX_OK" -eq 1 ]; then
     if ! run_root env PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" bash "${BUNDLE_DIR}/scripts/frontdoor/install.sh" --user "$PLEX_USER"; then
-      warn "Front door setup did not complete (make sure Plex is claimed first). Hayaa for Plex is still running without it."
+      warn "Front door setup did not complete (make sure Plex is claimed first). Cleanplex is still running without it."
     fi
   fi
 fi
@@ -428,7 +470,7 @@ fi
 
 echo ""
 if [ "$READY" -eq 1 ]; then
-  printf '%s%sHayaa for Plex is running. Open http://%s:%s to finish setup.%s\n' "$C_GREEN" "$C_BOLD" "$DISPLAY_HOST" "$PORT" "$C_RESET"
+  printf '%s%sCleanplex is running. Open http://%s:%s to finish setup.%s\n' "$C_GREEN" "$C_BOLD" "$DISPLAY_HOST" "$PORT" "$C_RESET"
 else
-  warn "Hayaa for Plex is still starting up. Open http://${DISPLAY_HOST}:${PORT} in a moment to finish setup."
+  warn "Cleanplex is still starting up. Open http://${DISPLAY_HOST}:${PORT} in a moment to finish setup."
 fi
