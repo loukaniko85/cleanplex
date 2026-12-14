@@ -34,9 +34,12 @@ COPY pyproject.toml LICENSE requirements.lock ./
 # Runtime deps from the hashed lock (no dev/test extras). Regenerate with:
 #   uv export --frozen --no-emit-project --format requirements-txt --hashes --output-file requirements.lock
 # Upgrade the venv's bundled pip past its fixed MEDIUM CVEs (CVE-2025-8869 et al.),
-# and drop the ensurepip-bundled setuptools wheel SBOM scanners catalogue as installed.
+# drop the ensurepip-bundled setuptools wheel SBOM scanners catalogue as installed,
+# and strip wheels' bundled SBOMs, whose listed build-time dependencies are not
+# installed packages (see Dockerfile).
 RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" \
     && pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && find /opt/venv -type d -name sboms -prune -exec rm -rf {} + \
     && { find /usr/lib/python3.12/ensurepip -name 'setuptools-*.whl' -delete 2>/dev/null || true; }
 # nudenet pulls CPU onnxruntime; replace it with the CUDA 12.8 build. 1.27+
 # defaults to CUDA 13 on PyPI, so pin the last CUDA 12.8 release that matches

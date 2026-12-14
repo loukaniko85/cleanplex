@@ -39,10 +39,14 @@ COPY pyproject.toml LICENSE requirements.lock ./
 # bundled wheels are then removed: SBOM scanners catalogue the setuptools
 # 70.3.0 wheel there as an installed package (CVE-2025-47273 HIGH) even
 # though it is never installed, and this app never creates venvs at runtime.
+# Wheels' bundled SBOMs (dist-info/sboms/) go too: scanners read their
+# components as installed packages, but they list build-time dependencies
+# (filelock's SBOM carries setuptools 70.3.0), which are not in this image.
 RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" \
     && pip install --no-cache-dir --require-hashes -r requirements.lock \
     && rm -f /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl \
-             /usr/local/lib/python3.12/ensurepip/_bundled/pip-*.whl
+             /usr/local/lib/python3.12/ensurepip/_bundled/pip-*.whl \
+    && find /usr/local/lib/python3.12/site-packages -type d -name sboms -prune -exec rm -rf {} +
 COPY cleanplex ./cleanplex
 COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
 RUN pip install --no-cache-dir --no-deps .
