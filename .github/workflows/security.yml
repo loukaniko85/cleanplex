@@ -27,6 +27,13 @@ jobs:
           tags: cleanplex:scan
           # No layer cache on purpose: a scan must reflect the packages apt
           # fetches today, not layers baked when a fix was published.
+          # No attestations on the scan build: Trivy merges a third-party
+          # (BuildKit) SBOM attestation into its detection, which invents
+          # findings absent from the image filesystem (e.g. the setuptools
+          # wheel bundled under ensurepip/). The published images keep
+          # their provenance/SBOM attestations in the docker workflow.
+          provenance: false
+          sbom: false
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
