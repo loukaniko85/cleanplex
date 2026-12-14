@@ -37,7 +37,8 @@ async def resolve_titles(plex_guids: list[str], sources: list[str] | None = None
         if "videoskip" in wanted and await db.enqueue_videoskip_job(guid, job.get("title") or ""):
             actions.append("videoskip")
         if "scan" in wanted:
-            await db.set_force_scan(guid, True)
+            # Batch resolve: jump the queue, but wait for the scan window (#252 levels).
+            await db.set_force_scan(guid, db.FORCE_QUEUED)
             actions.append("scan")
         if imported:
             await db.merge_segments_for_guid(guid)

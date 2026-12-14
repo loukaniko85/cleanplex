@@ -1,6 +1,8 @@
 import asyncio
 import json
+import math
 import os
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -79,6 +81,8 @@ async def get_scan_queue(
         "current": await scan_mod.get_current_scan(),
         "currents": await scan_mod.get_current_scans(),
         "paused": scan_mod.is_paused(),
+        "paused_until": _paused_until_json(),
+        "manual_pause": scan_mod.hold_active(),
     }
 
 
@@ -149,12 +153,19 @@ async def scan_title(body: ScanTitleRequest):
     return {"ok": True, "queued": plex_guid}
 
 
+def _now_level(count: int) -> int:
+    """Force level for a Scan now of *count* titles: one title may run outside the scan window,
+    a batch jumps the queue but waits for the window (upstream #252)."""
+    return db.FORCE_NOW if count == 1 else db.FORCE_QUEUED
+
+
 async def _queue_rescan(guids: list[str], now: bool) -> None:
     """Reset the jobs and queue them: now jumps the queue, otherwise they wait for the scan window."""
     await db.reset_scan_jobs(guids)
     if now:
+        level = _now_level(len(guids))
         for guid in guids:
-            await scan_mod.force_scan_job(guid)
+            await scan_mod.force_scan_job(guid, level=level)
     else:
         await scan_mod.enqueue_many(guids)
     events.publish("scanner_changed")
@@ -289,8 +300,9 @@ async def scan_library(library_id: str, body: ScanLibraryRequest):
     # For the normal queue, pre-filter using the same eligibility rules as enqueue_pending()
     # so ineligible titles never enter the queue rather than being silently dropped later.
     # Scan now and Scan tonight queue the same titles: never ignored ones, never a rating or
-    # library the scan settings leave out (#212, #215). Scan now only skips the scan window.
-    # Scan now on a single title (POST /title) still forces any title.
+    # library the scan settings leave out (#212, #215). A bulk Scan now jumps the queue but
+    # still waits for the scan window (#252); a single title's Scan now (POST /title) may run
+    # outside it and still forces any title.
     excluded_library_ids = set(await db.get_json_list_setting("excluded_library_ids"))
     scan_ratings_set = set(await db.get_json_list_setting("scan_ratings"))
 
@@ -300,8 +312,9 @@ async def scan_library(library_id: str, body: ScanLibraryRequest):
     # One transaction for all resets instead of one connection per title (#163).
     await db.reset_scan_jobs([j["plex_guid"] for j in chosen])
     if body.now:
+        level = _now_level(len(chosen))
         for job in chosen:
-            await scan_mod.force_scan_job(job["plex_guid"])
+            await scan_mod.force_scan_job(job["plex_guid"], level=level)
     else:
         await scan_mod.enqueue_many([j["plex_guid"] for j in chosen])
     queued = len(chosen)
@@ -310,14 +323,42 @@ async def scan_library(library_id: str, body: ScanLibraryRequest):
     return {"ok": True, "queued": queued, "skipped_ineligible": skipped}
 
 
+class PauseRequest(BaseModel):
+    # Local time "HH:MM": the pause ends at its next occurrence. Omitted: until resumed.
+    until: str | None = None
+
+
+def _pause_end(until: str | None) -> float:
+    """Epoch time of the next local *until* ("HH:MM"), or math.inf when omitted."""
+    if not until:
+        return math.inf
+    try:
+        hh, mm = (int(x) for x in until.split(":"))
+        now = datetime.now()
+        end = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="until must be HH:MM")
+    if end <= now:
+        end += timedelta(days=1)
+    return end.timestamp()
+
+
+def _paused_until_json() -> float | None:
+    until = scan_mod.hold_until()
+    return None if until is None or until == math.inf else until
+
+
 @router.post("/pause")
-async def pause_scanner():
-    scan_mod.pause_scanner()
-    return {"ok": True, "paused": True}
+async def pause_scanner(body: PauseRequest | None = None):
+    """Pause all scanning, forced scans included, until resumed or until body.until (upstream #252)."""
+    await scan_mod.set_hold(_pause_end(body.until if body else None))
+    return {"ok": True, "paused": True, "paused_until": _paused_until_json()}
 
 
 @router.post("/resume")
 async def resume_scanner():
+    """Lift a manual pause; the scan window still applies."""
+    await scan_mod.set_hold(None)
     scan_mod.resume_scanner()
     return {"ok": True, "paused": False}
 
