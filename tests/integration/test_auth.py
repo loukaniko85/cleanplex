@@ -52,6 +52,25 @@ async def test_auth_password_can_come_from_a_file(monkeypatch, setup_db, tmp_pat
         assert ok.status_code == 200
 
 
+async def test_repeated_failed_logins_are_throttled(monkeypatch, setup_db):
+    monkeypatch.setenv("CLEANPLEX_AUTH_USER", "admin")
+    monkeypatch.setenv("CLEANPLEX_AUTH_PASSWORD", "s3cret")
+    app = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        # Requests without credentials prompt for a password; they never count.
+        for _ in range(12):
+            assert (await client.get("/api/settings")).status_code == 401
+        # Ten failed Basic attempts fill the window; the next is throttled
+        # even with the right password.
+        for _ in range(10):
+            assert (await client.get("/api/settings", headers=_basic("admin", "nope"))).status_code == 401
+        throttled = await client.get("/api/settings", headers=_basic("admin", "s3cret"))
+        assert throttled.status_code == 429
+        assert throttled.headers["retry-after"] == "60"
+
+
 def _clear_auth_env(monkeypatch):
     monkeypatch.delenv("CLEANPLEX_AUTH_USER", raising=False)
     monkeypatch.delenv("CLEANPLEX_AUTH_PASSWORD", raising=False)

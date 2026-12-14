@@ -13,7 +13,7 @@ services:
     cap_drop: [ALL]
     # The entrypoint needs the first five to chown /data and drop to PUID/PGID;
     # NET_ADMIN is the one extra capability nftables needs for the 32400 redirect.
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_ADMIN]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL, NET_ADMIN]
     pids_limit: 512
     logging:
       driver: json-file

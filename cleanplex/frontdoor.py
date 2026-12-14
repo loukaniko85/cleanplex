@@ -193,6 +193,11 @@ def render_nginx_conf(cert_path: Path, key_path: Path, *, front_port: int = FRON
         listen 127.0.0.1:{tls_port} ssl proxy_protocol;
         ssl_certificate {cert_path};
         ssl_certificate_key {key_path};
+        # This port is internet-facing: modern TLS only, no session tickets
+        # (forward secrecy across Plex's certificate renewals).
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_prefer_server_ciphers on;
+        ssl_session_tickets off;
         set_real_ip_from 127.0.0.1;
         real_ip_header proxy_protocol;
 

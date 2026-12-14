@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hmac
 import os
+import time
 import traceback
 from pathlib import Path
 
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         # The SPA has no external scripts, fonts or frames; inline styles are used
         # by React and by the existing `style` props, so style-src allows them.
@@ -122,19 +124,55 @@ def create_app() -> FastAPI:
                 headers={"WWW-Authenticate": 'Basic realm="Cleanplex", charset="UTF-8"'},
             )
 
+        # Throttle online password guessing when the UI is internet-facing:
+        # repeated failed Basic attempts from one client IP get 429s for a
+        # minute. Only attempts presenting credentials count, so a browser's
+        # initial unauthenticated request (which prompts for a password)
+        # never does.
+        _FAIL_WINDOW_S = 60.0
+        _FAIL_LIMIT = 10
+        _failures: dict[str, list[float]] = {}
+
+        def _recent_failures(client_ip: str, now: float) -> list[float]:
+            recent = [t for t in _failures.get(client_ip, []) if now - t < _FAIL_WINDOW_S]
+            if recent:
+                _failures[client_ip] = recent
+            else:
+                _failures.pop(client_ip, None)
+            return recent
+
+        def _record_failure(client_ip: str, now: float) -> None:
+            recent = _recent_failures(client_ip, now)
+            recent.append(now)
+            _failures[client_ip] = recent
+            if len(_failures) > 4096:  # bound memory under an IP-spraying scanner
+                for stale in [k for k in list(_failures) if not _recent_failures(k, now)]:
+                    del _failures[stale]
+
         @app.middleware("http")
         async def _basic_auth(request: Request, call_next):
             if request.url.path == "/api/health":
                 return await call_next(request)
             header = request.headers.get("authorization", "")
             if header.lower().startswith("basic "):
+                client_ip = request.client.host if request.client else ""
+                now = time.monotonic()
+                if len(_recent_failures(client_ip, now)) >= _FAIL_LIMIT:
+                    return JSONResponse(
+                        status_code=429,
+                        content={"detail": "Too many authentication attempts"},
+                        headers={"Retry-After": str(int(_FAIL_WINDOW_S))},
+                    )
                 try:
                     raw = base64.b64decode(header.split(" ", 1)[1], validate=True).decode("utf-8")
                     user, password = raw.split(":", 1)
                 except (ValueError, UnicodeDecodeError):
+                    _record_failure(client_ip, now)
                     return _unauthorized()
                 if hmac.compare_digest(user, expected_user) and hmac.compare_digest(password, auth_password):
+                    _failures.pop(client_ip, None)
                     return await call_next(request)
+                _record_failure(client_ip, now)
             return _unauthorized()
 
     # The SPA is served from this origin and the Vite dev server proxies /api, so no

@@ -1173,6 +1173,8 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plex", default="http://127.0.0.1:32400")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="address to bind (default loopback; the proxy trusts forwarded headers, so do not expose it directly)")
     parser.add_argument("--port", type=int, default=7981)
     parser.add_argument("--cuts", default="", help="ms ranges applied to every title, e.g. 60000-75000,300000-310000")
     parser.add_argument("--unknown-user-unfiltered", action="store_true",
@@ -1197,10 +1199,10 @@ def main() -> None:
     else:
         policy = Policy(ranges_for=static_ranges(parse_cuts(args.cuts)))
     app = create_proxy_app(args.plex, policy, args.token, trust_forwarded_for=args.trust_forwarded_for)
-    print(f"Stream proxy for {args.plex} on port {args.port}")
+    print(f"Stream proxy for {args.plex} on {args.host}:{args.port}")
     for address in _lan_addresses():
         print(f"  Plex Web through the proxy: http://{address}:{args.port}/web")
-    uvicorn.run(app, host="0.0.0.0", port=args.port, log_level="info")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

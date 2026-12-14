@@ -152,8 +152,10 @@ async def _amain() -> None:
             # client-sent value, so the header is trustworthy here.
             trust_forwarded_for=True,
         )
-        # Behind the front door the proxy only needs localhost (CLEANPLEX_PROXY_HOST=127.0.0.1).
-        proxy_host = os.environ.get("CLEANPLEX_PROXY_HOST", host)
+        # Behind the front door the proxy only needs localhost: the generated
+        # nginx config always connects to 127.0.0.1, so loopback is the safe
+        # default even when the UI binds all interfaces.
+        proxy_host = os.environ.get("CLEANPLEX_PROXY_HOST", "127.0.0.1")
         proxy_server = uvicorn.Server(uvicorn.Config(
             proxy_app, host=proxy_host, port=proxy_port, log_level="warning", access_log=False,
             timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,

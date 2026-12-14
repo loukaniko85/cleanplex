@@ -26,7 +26,7 @@ Group=cleanplex
 # Environment=CLEANPLEX_PORT=7979
 
 # Bind to localhost only (put nginx in front for remote access)
-# Environment=CLEANPLEX_HOST=0.0.0.0
+# Environment=CLEANPLEX_HOST=127.0.0.1
 
 [Install]
 WantedBy=multi-user.target

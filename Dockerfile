@@ -35,9 +35,14 @@ COPY pyproject.toml LICENSE requirements.lock ./
 # Runtime deps from the hashed lock (no dev/test extras). Regenerate with:
 #   uv export --frozen --no-emit-project --format requirements-txt --hashes --output-file requirements.lock
 # The base image's bundled pip (25.0.1) has fixed MEDIUM CVEs (CVE-2025-8869
-# et al.); upgrade it so even all-severity scans stay clean.
+# et al.); upgrade it so even all-severity scans stay clean. The ensurepip
+# bundled wheels are then removed: SBOM scanners catalogue the setuptools
+# 70.3.0 wheel there as an installed package (CVE-2025-47273 HIGH) even
+# though it is never installed, and this app never creates venvs at runtime.
 RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" \
-    && pip install --no-cache-dir --require-hashes -r requirements.lock
+    && pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && rm -f /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl \
+             /usr/local/lib/python3.12/ensurepip/_bundled/pip-*.whl
 COPY cleanplex ./cleanplex
 COPY --from=frontend /build/cleanplex/web/static ./cleanplex/web/static
 RUN pip install --no-cache-dir --no-deps .

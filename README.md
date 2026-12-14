@@ -389,7 +389,7 @@ Environment variables for Docker and service installs:
 | `PUID` / `PGID` | Plex config owner | Container user/group |
 | `CLEANPLEX_NGINX` | `nginx` | Binary used to reload the front door |
 | `CLEANPLEX_INFERENCE_DEVICE` | `auto` | Default device; an explicit UI choice wins |
-| `CLEANPLEX_PROXY_PORT` / `CLEANPLEX_PROXY_HOST` | `7981` / host | Stream proxy; installers bind it to localhost |
+| `CLEANPLEX_PROXY_PORT` / `CLEANPLEX_PROXY_HOST` | `7981` / `127.0.0.1` | Stream proxy; loopback unless the front door runs elsewhere |
 | `CLEANPLEX_IMPORT_ROOT` | data dir | Import folders must resolve inside this |
 | `CLEANPLEX_CORS_ORIGINS` | none | Allowed cross-origin callers |
 | `CLEANPLEX_NICE` | `10` | Lower CPU priority so Plex wins |
