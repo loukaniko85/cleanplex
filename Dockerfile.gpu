@@ -33,7 +33,9 @@ WORKDIR /app
 COPY pyproject.toml LICENSE requirements.lock ./
 # Runtime deps from the hashed lock (no dev/test extras). Regenerate with:
 #   uv export --frozen --no-emit-project --format requirements-txt --hashes --output-file requirements.lock
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+# Upgrade the venv's bundled pip past its fixed MEDIUM CVEs (CVE-2025-8869 et al.).
+RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" \
+    && pip install --no-cache-dir --require-hashes -r requirements.lock
 # nudenet pulls CPU onnxruntime; replace it with the CUDA 12.8 build. 1.27+
 # defaults to CUDA 13 on PyPI, so pin the last CUDA 12.8 release that matches
 # this image's CUDA/cuDNN.

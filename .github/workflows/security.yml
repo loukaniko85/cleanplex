@@ -34,6 +34,10 @@ jobs:
           format: sarif
           output: trivy-results.sarif
           severity: HIGH,CRITICAL
+          # Without this the action unsets TRIVY_SEVERITY in SARIF mode
+          # ("all severities"), so fixed MEDIUM/LOW findings fail the gate
+          # even when there are no HIGH/CRITICAL vulnerabilities.
+          limit-severities-for-sarif: "true"
           ignore-unfixed: true
           exit-code: "1"
       - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
