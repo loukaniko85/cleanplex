@@ -1,8 +1,8 @@
 ﻿# One-line installer / updater / uninstaller for Cleanplex (Windows PowerShell 5.1+).
 # Usage:
-#   irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
-#   $env:CLEANPLEX_ALLOW_NETWORK="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
-#   $env:CLEANPLEX_UNINSTALL="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
+#   irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex
+#   $env:CLEANPLEX_ALLOW_NETWORK="1"; irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex
+#   $env:CLEANPLEX_UNINSTALL="1"; irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex
 
 # Options come from environment variables, because `irm ... | iex` cannot pass parameters.
 # CLEANPLEX_* names are primary; legacy HAYAA_* names are still accepted:
@@ -26,7 +26,7 @@ $DataDir = Join-Path $env:USERPROFILE ".cleanplex"
 $TaskName = "Hayaa for Plex"
 $Port = 7979
 $DefaultBundleUrl = "https://github.com/loukaniko85/Cleanplex/releases/latest/download/cleanplex.zip"
-$InstallDocsUrl = "https://loukaniko85.github.io/Cleanplex/getting-started/installation/"
+$InstallDocsUrl = "https://loukaniko85.github.io/cleanplex/getting-started/installation/"
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan

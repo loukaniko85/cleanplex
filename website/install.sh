@@ -1,15 +1,15 @@
 #!/bin/sh
 # One-line installer / updater / uninstaller for Cleanplex.
 # Usage:
-#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh
-#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --allow-network
-#   curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --uninstall
+#   curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh
+#   curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh -s -- --allow-network
+#   curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh -s -- --uninstall
 
 set -eu
 
 DEFAULT_BUNDLE_URL="https://github.com/loukaniko85/Cleanplex/releases/latest/download/cleanplex.tar.gz"
-INSTALL_DOCS_URL="https://loukaniko85.github.io/Cleanplex/getting-started/installation/"
-DOCKER_DOCS_URL="https://loukaniko85.github.io/Cleanplex/getting-started/installation/#install-with-docker-recommended"
+INSTALL_DOCS_URL="https://loukaniko85.github.io/cleanplex/getting-started/installation/"
+DOCKER_DOCS_URL="https://loukaniko85.github.io/cleanplex/getting-started/installation/#install-with-docker-recommended"
 INSTALL_DIR="/opt/cleanplex"
 MAC_LABEL="com.homeserv.cleanplex"
 MAC_PLIST="/Library/LaunchDaemons/${MAC_LABEL}.plist"

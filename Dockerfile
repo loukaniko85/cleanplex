@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Cleanplex image (#194): app + ffmpeg + the nginx front door. See README "Docker".
 
-FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS frontend
+FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -13,7 +13,11 @@ FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1
 # nginx.org stable, pinned, instead of Debian's older 1.22. The official
 # package builds stream in statically; we verify that below.
 ARG NGINX_VERSION=1.30.8-1~bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# apt-get upgrade pulls Debian security fixes for the base packages (libc,
+# util-linux, ...) that the pinned digest predates; the Trivy gate scans for
+# exactly those, and weekly rebuilds keep them fresh. Done before the pinned
+# nginx install below so the pin is never upgraded past.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
       curl gnupg ca-certificates \
     && curl -fsSL https://nginx.org/keys/nginx_signing.key \
        | gpg --dearmor -o /usr/share/keyrings/nginx-archive-keyring.gpg \

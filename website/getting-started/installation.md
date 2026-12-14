@@ -8,7 +8,7 @@ Install this on the **same computer that runs Plex Media Server**.
     Open **PowerShell** and paste:
 
     ```powershell
-    irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex
+    irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex
     ```
 
     - Downloads Cleanplex to your user folder (no administrator prompt needed)
@@ -21,7 +21,7 @@ Install this on the **same computer that runs Plex Media Server**.
     Open **Terminal** and paste:
 
     ```bash
-    curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh
+    curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh
     ```
 
     - Finds your Plex account and installs Cleanplex as a background service
@@ -34,7 +34,7 @@ Install this on the **same computer that runs Plex Media Server**.
     Open a terminal and paste:
 
     ```bash
-    curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh
+    curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh
     ```
 
     - Finds your Plex account and installs Cleanplex as a `systemd` service
@@ -47,15 +47,15 @@ Install this on the **same computer that runs Plex Media Server**.
 
 **Opening the web UI from other devices on your network:** Because Cleanplex has no login, the one-line installer locks the web UI to this computer by default. If you want to open it from another phone or computer at home, pass `--allow-network` (Mac/Linux) or `$env:CLEANPLEX_ALLOW_NETWORK="1"` before the command (Windows) — be aware that anyone on your network can then open and change Cleanplex:
 
-- **Mac / Linux:** `curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --allow-network`
-- **Windows (PowerShell):** `$env:CLEANPLEX_ALLOW_NETWORK="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex`
+- **Mac / Linux:** `curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh -s -- --allow-network`
+- **Windows (PowerShell):** `$env:CLEANPLEX_ALLOW_NETWORK="1"; irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex`
 
 **Updating:** Run the same command again. Your settings, scanned library, and history in `~/.cleanplex` are kept untouched.
 
 **Uninstalling:** Stops and removes the service and app files, while keeping your `~/.cleanplex` data folder:
 
-- **Mac / Linux:** `curl -fsSL https://loukaniko85.github.io/Cleanplex/install.sh | sh -s -- --uninstall`
-- **Windows (PowerShell):** `$env:CLEANPLEX_UNINSTALL="1"; irm https://loukaniko85.github.io/Cleanplex/install.ps1 | iex`
+- **Mac / Linux:** `curl -fsSL https://loukaniko85.github.io/cleanplex/install.sh | sh -s -- --uninstall`
+- **Windows (PowerShell):** `$env:CLEANPLEX_UNINSTALL="1"; irm https://loukaniko85.github.io/cleanplex/install.ps1 | iex`
 
 !!! tip "Recommended for NAS boxes: Docker"
     On a NAS (Unraid, Synology, QNAP, TrueNAS) or if you already run Plex in Docker, use **Docker**. There is nothing to build or compile: pick the setup that matches yours below, start the container, and open `http://<your-server>:7979`. On **Unraid** it is a few clicks in Community Apps, with no command line at all.
