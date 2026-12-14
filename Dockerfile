@@ -12,7 +12,7 @@ RUN npm run build
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 # nginx.org stable, pinned, instead of Debian's older 1.22. The official
 # package builds stream in statically; we verify that below.
-ARG NGINX_VERSION=1.30.8-1~bookworm
+ARG NGINX_VERSION=1.30.9-1~bookworm
 # apt-get upgrade pulls Debian security fixes for the base packages (libc,
 # util-linux, ...) that the pinned digest predates; the Trivy gate scans for
 # exactly those, and weekly rebuilds keep them fresh. Done before the pinned
