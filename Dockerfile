@@ -67,5 +67,5 @@ VOLUME /data
 # 7979: web UI. 32480: the front door (publish it as Plex's public port, 32400).
 EXPOSE 7979 32480
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD-SHELL python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7979/api/health', timeout=4)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7979/api/health', timeout=4)" || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]
